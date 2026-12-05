@@ -48,10 +48,14 @@ jobs:
         env:
           # Set by the 1Password step when it ran; otherwise the plain repository secret.
           NVD_API_KEY: ${{ env.NVD_API_KEY || secrets.NVD_API_KEY }}
+          OP_VAULT_SET: ${{ vars.OP_VAULT != '' }}
         run: |
           # The scan needs a free NVD API key (https://nvd.nist.gov/developers/request-an-api-key): without
           # one the NVD download is throttled and the plugin fails. Skip with a notice instead of failing
           # every run of an unconfigured repository.
+          echo "1Password service account token present: $HAS_OP_TOKEN"
+          echo "OP_VAULT variable present: ${OP_VAULT_SET}"
+          echo "NVD_API_KEY available: $([ -n "$NVD_API_KEY" ] && echo yes || echo no)"
           if [ -n "$NVD_API_KEY" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
@@ -62,7 +66,8 @@ jobs:
         if: steps.nvd.outputs.configured == 'true'
         env:
           NVD_API_KEY: ${{ env.NVD_API_KEY || secrets.NVD_API_KEY }}
-        run: ./gradlew dependencyCheckAggregate --no-daemon
+        # dependency-check loads the whole NVD into memory; the default 512 MiB Gradle heap is not enough.
+        run: ./gradlew dependencyCheckAggregate --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=512m"
       - uses: actions/upload-artifact@v4
         if: steps.nvd.outputs.configured == 'true' && always()
         with:
