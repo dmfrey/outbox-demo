@@ -66,6 +66,8 @@ Consumer side: record each message id in `processed_message` **in the same trans
 - `OrderFlowTest` - end to end: order -> stock -> emails, in-stock and out-of-stock.
 - `DuplicateDeliveryTest` - the same message delivered twice sends one email.
 
+Every `./gradlew test` also writes a JaCoCo coverage report to `build/reports/jacoco/test/html/index.html`; CI shows the totals in the job summary and uploads the full report as an artifact.
+
 Everything except the unit tests runs against Testcontainers (Postgres, RabbitMQ, Mailpit). Docker or Podman is required.
 
 ```bash
