@@ -39,8 +39,8 @@ Consumer side: record each message id in `processed_message` **in the same trans
 |---|---|
 | Atomic write (`Propagation.MANDATORY`) | `outbox/.../RecordOutboxMessageService` |
 | Business use case that uses it | `order/.../PlaceOrderService` |
-| Relay (`SKIP LOCKED`, publisher confirms) | `outbox/.../OutboxRelay`, `OutboxJdbcAdapter`, `RabbitOutboxPublisherAdapter` |
-| Idempotent consumer | `outbox/inbox/InboxGuard` + the `*Listener` classes |
+| Relay (`SKIP LOCKED`, publisher confirms) | `outbox/.../OutboxRelay`, `OutboxJdbcAdapter`, `RabbitOutboxPublisherAdapter` (or `SpringEventOutboxPublisherAdapter` in-process) |
+| Idempotent consumer | `outbox/inbox/InboxGuard` + the `*Handler` classes (fed by the `*Listener` / `*EventListener` adapters) |
 | Retries / dead letters | `application.yaml`, `OutboxMessagingConfiguration` |
 
 ## RabbitMQ is optional
@@ -110,12 +110,29 @@ Everything except the unit tests runs against Testcontainers: Postgres and Mailp
 
 ## Branches
 
+Four branches tell one story. Start here, then compare.
+
 | Branch | What it shows |
 |---|---|
-| `main` (this one) | The outbox built by hand: `outbox_message` table, `Propagation.MANDATORY` writer, a polling relay with `SKIP LOCKED` and publisher confirms, RabbitMQ listeners and an inbox table for idempotent consumers. Hexagonal (ports & adapters) modules. |
+| `main` (this one) | The outbox built by hand: `outbox_message` table, `Propagation.MANDATORY` writer, a polling relay with `SKIP LOCKED` and publisher confirms, an inbox table for idempotent consumers, and hexagonal (ports & adapters) modules. RabbitMQ is optional: in-process by default, RabbitMQ with the `rabbitmq` profile. |
 | [`modulith`](../../tree/modulith) | The same scenario on Spring Modulith: the event publication registry replaces the outbox and relay, `@ApplicationModuleListener` replaces the listeners and inbox, `@Externalized` forwards events to RabbitMQ, and module boundaries are verified by a test. Plain packages instead of ports & adapters. |
+| [`modulith-optional-rabbitmq`](../../tree/modulith-optional-rabbitmq) | `modulith` with RabbitMQ made optional: events are delivered in-process by default, and externalized to RabbitMQ only when a `RabbitTemplate` bean exists (`rabbitmq` profile). Compare: [`modulith...modulith-optional-rabbitmq`](../../compare/modulith...modulith-optional-rabbitmq). |
+| [`modulith-gradle-modules`](../../tree/modulith-gradle-modules) | `modulith` split into Gradle sub-modules with a dependency-free, publishable `events` library, each module modelling the data the way it needs, and `notification` extracted into its own service (`notification-service`) to show "start with a monolith, break something out". Compare: [`modulith...modulith-gradle-modules`](../../compare/modulith...modulith-gradle-modules). |
 
-**Suggested way to learn it:** read this branch first (every moving part is visible), then compare against the framework version: [`main...modulith`](../../compare/main...modulith).
+### What each branch has
+
+| | `main` | `modulith` | `modulith-optional-rabbitmq` | `modulith-gradle-modules` |
+|---|---|---|---|---|
+| Event delivery | hand-rolled outbox + relay + inbox | Modulith event registry | Modulith event registry | Modulith event registry |
+| RabbitMQ | optional (profile) | always on | optional (profile) | always on (needed by `notification-service`) |
+| Structure | hexagonal modules | packages per module | packages per module | Gradle sub-modules + extracted service |
+| Unit tests | yes | yes | yes | yes, per module |
+| Testcontainers tests | Postgres, RabbitMQ, Mailpit | Postgres, RabbitMQ, Mailpit | Postgres, Mailpit (RabbitMQ with the profile) | per module + app |
+| JaCoCo coverage + placeholder threshold | yes | yes | yes | per module + aggregate |
+| OWASP dependency-check + Dependabot | yes | yes | yes | yes |
+| Spring Boot / Java / Gradle | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 |
+
+**Suggested way to learn it:** read this branch first (every moving part is visible), then compare against the framework version: [`main...modulith`](../../compare/main...modulith). After that, `modulith-optional-rabbitmq` shows how little changes when the broker becomes optional, and `modulith-gradle-modules` shows the next step when a module outgrows the monolith.
 
 | Concept | Here (`main`) | In `modulith` |
 |---|---|---|
