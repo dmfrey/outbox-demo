@@ -1,0 +1,16 @@
+# Dependabot proposes pull requests when dependencies (and the actions used by CI) have new versions.
+# It complements the OWASP dependency-check scan: Dependabot says "a newer version exists",
+# dependency-check says "a version you use has a known vulnerability".
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      spring:
+        patterns: [ "org.springframework*" ]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
