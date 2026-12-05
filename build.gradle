@@ -129,6 +129,10 @@ dependencyCheck {
 	formats = ['HTML', 'JSON']
 	nvd {
 		// Request a free key at https://nvd.nist.gov/developers/request-an-api-key
-		apiKey = System.getenv('NVD_API_KEY')
+		// Only set it when there is one: the plugin rejects an empty key (an unset CI secret is empty).
+		def key = System.getenv('NVD_API_KEY')
+		if (key) {
+			apiKey = key
+		}
 	}
 }
