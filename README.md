@@ -38,7 +38,7 @@ Why an `events` module? `order` listens to inventory's events and `inventory` li
 
 **Repository / adapter tests** (Testcontainers): `OrderRepositoryTest` and `StockRepositoryTest` against real Postgres with the Liquibase schema, `OrderEmailListenerSmtpTest` against Mailpit.
 
-Every `./gradlew test` also writes a JaCoCo coverage report to `build/reports/jacoco/test/html/index.html`; CI shows the totals in the job summary and uploads the full report as an artifact.
+Every `./gradlew test` also writes a JaCoCo coverage report to `build/reports/jacoco/test/html/index.html`; CI shows the totals in the job summary and uploads the full report as an artifact. `./gradlew build` also fails if line coverage drops below a minimum; the value in `build.gradle` (50%) is a **placeholder** - choose the threshold your team will defend (80-85% is a common start) and raise it over time, or try one without editing: `./gradlew build -PcoverageMinimum=0.85`.
 
 **Module and integration tests:**
 

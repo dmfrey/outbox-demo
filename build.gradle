@@ -66,6 +66,25 @@ jacoco {
 	toolVersion = '0.8.14' // first line with Java 25 support
 }
 
+// PLACEHOLDER THRESHOLD: this value is deliberately low and arbitrary. Pick the number your team
+// will actually defend (80-85% line coverage is a common starting point), then ratchet it up as
+// the codebase matures. Override per run with: ./gradlew build -PcoverageMinimum=0.85
+tasks.named('jacocoTestCoverageVerification') {
+	violationRules {
+		rule {
+			limit {
+				counter = 'LINE'
+				value = 'COVEREDRATIO'
+				minimum = (findProperty('coverageMinimum') ?: '0.50').toBigDecimal()
+			}
+		}
+	}
+}
+
+tasks.named('check') {
+	dependsOn 'jacocoTestCoverageVerification' // the build fails when coverage drops below the minimum
+}
+
 tasks.named('jacocoTestReport') {
 	reports {
 		xml.required = true // for CI
