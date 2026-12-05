@@ -2,6 +2,12 @@
 
 Start with a modular monolith, split a module out only when it earns it.
 
+**See also** - the other branches of this project (the table on [`main`](../../tree/main) compares all four):
+
+- [`main`](../../tree/main): hand-rolled outbox, relay and inbox; RabbitMQ optional
+- [`modulith`](../../tree/modulith): Spring Modulith's event registry replaces the hand-rolled outbox
+- [`modulith-optional-rabbitmq`](../../tree/modulith-optional-rabbitmq): `modulith` with RabbitMQ optional (in-process by default)
+
 The `modulith` branch has three Spring Modulith modules in one source tree. This branch turns each module into its own **Gradle subproject**, adds a **shared events library** that can be published to a Maven repository, and shows one module - `notification` - **extracted into its own service** without rewriting it.
 
 ```
@@ -103,5 +109,3 @@ The `app` tests below exercise the modules together:
 | `app` | `ExternalizationTest` | events reach RabbitMQ |
 | `app` | `ExtractedNotificationTest` | monolith with notification handed off |
 | `notification-service` | `NotificationServiceTest` | the extracted module, on its own |
-
-See also: [`main`](../../tree/main) (hand-rolled outbox), [`modulith`](../../tree/modulith) (single-module Modulith).
