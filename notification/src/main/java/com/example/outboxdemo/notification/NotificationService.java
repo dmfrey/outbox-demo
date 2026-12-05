@@ -10,7 +10,7 @@ public class NotificationService {
 
     private final JavaMailSender mailSender;
 
-    NotificationService( JavaMailSender mailSender ) {
+    public NotificationService( JavaMailSender mailSender ) {
         this.mailSender = mailSender;
     }
 
