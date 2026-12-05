@@ -28,25 +28,38 @@ jobs:
           path: ~/.gradle/dependency-check-data
           key: dependency-check-${{ github.run_id }}
           restore-keys: dependency-check-
+      # The NVD API key lives in 1Password (item "NIST", field NIST_NVD_API_KEY). A 1Password service
+      # account with read access to that vault is stored as the repository secret OP_SERVICE_ACCOUNT_TOKEN,
+      # and the vault name as the repository variable OP_VAULT. Fallback: a plain NVD_API_KEY secret.
+      - name: Load NVD API key from 1Password
+        id: op
+        if: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' && vars.OP_VAULT != '' }}
+        uses: 1password/load-secrets-action@v2
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          NVD_API_KEY: op://${{ vars.OP_VAULT }}/NIST/NIST_NVD_API_KEY
       - name: Is an NVD API key configured?
         id: nvd
         env:
-          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          # Set by the 1Password step when it ran; otherwise the plain repository secret.
+          NVD_API_KEY: ${{ env.NVD_API_KEY || secrets.NVD_API_KEY }}
         run: |
-          # The scan needs a free NVD API key (https://nvd.nist.gov/developers/request-an-api-key) stored
-          # as the repository secret NVD_API_KEY: without one the NVD download is throttled and the
-          # plugin fails. Skip with a notice instead of failing every run of an unconfigured repository.
+          # The scan needs a free NVD API key (https://nvd.nist.gov/developers/request-an-api-key): without
+          # one the NVD download is throttled and the plugin fails. Skip with a notice instead of failing
+          # every run of an unconfigured repository.
           if [ -n "$NVD_API_KEY" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Skipping OWASP dependency-check: add the repository secret NVD_API_KEY to enable it."
+            echo "::notice::Skipping OWASP dependency-check: configure 1Password (OP_SERVICE_ACCOUNT_TOKEN + OP_VAULT) or the secret NVD_API_KEY."
             echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
       - name: OWASP dependency-check
         if: steps.nvd.outputs.configured == 'true'
         env:
-          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: ./gradlew dependencyCheckAnalyze --no-daemon
+          NVD_API_KEY: ${{ env.NVD_API_KEY || secrets.NVD_API_KEY }}
+        run: ./gradlew dependencyCheckAggregate --no-daemon
       - uses: actions/upload-artifact@v4
         if: steps.nvd.outputs.configured == 'true' && always()
         with:
