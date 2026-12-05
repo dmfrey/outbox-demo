@@ -2,6 +2,7 @@ package com.example.outboxdemo.events;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -28,7 +29,7 @@ class EventsRabbitAutoConfigurationTest {
 
     @Test
     void activatesWhenARabbitTemplateIsConfigured() {
-        contextRunner.withBean( RabbitTemplate.class, RabbitTemplate::new ).run( context -> {
+        contextRunner.withBean( RabbitTemplate.class, () -> new RabbitTemplate( new CachingConnectionFactory( "localhost" ) ) ).run( context -> {
             assertThat( context ).hasSingleBean( TopicExchange.class );
             assertThat( context.getBean( TopicExchange.class ).getName() ).isEqualTo( "domain.events" );
             assertThat( context ).hasSingleBean( MessageConverter.class );
