@@ -17,6 +17,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # Tests use Testcontainers (Postgres, RabbitMQ, Mailpit); Docker is preinstalled on ubuntu-latest.
       - run: ./gradlew build --no-daemon --continue
+      - name: Coverage summary
+        if: always()
+        run: |
+          ./gradlew jacocoAggregateReport --no-daemon || true
+          python3 .github/scripts/coverage-summary.py '**/build/reports/jacoco/*/*.xml' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jacoco-reports
+          path: '**/build/reports/jacoco/'
       # The shared events library must publish cleanly - and with zero dependencies.
       - name: Publish events library to the local Maven repository and check its POM
         run: |

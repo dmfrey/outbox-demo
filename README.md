@@ -84,6 +84,8 @@ Every module carries its own tests and can run them alone - `./gradlew :inventor
 | `notification` | `OrderNotificationMapperTest`, `NotificationServiceTest`, `InProcessNotificationListenerTest` (the extraction switch) | `NotificationServiceSmtpTest` - Mailpit |
 | `notification-service` | `AmqpEventListenerTest` - the only new code the extraction needed | `NotificationServiceTest` - RabbitMQ + Mailpit |
 
+Coverage (JaCoCo): every module writes its own report to `<module>/build/reports/jacoco/test/html/index.html`, and `./gradlew test jacocoAggregateReport` combines them into `build/reports/jacoco/jacocoAggregateReport/html/index.html`. A module's own report shows what its *own* tests cover; the aggregate shows what the whole suite covers. CI prints the totals in the job summary and uploads the reports.
+
 The `app` tests below exercise the modules together:
 
 | Module | Test | Shows |

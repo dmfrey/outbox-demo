@@ -20,6 +20,11 @@ allprojects {
 
 subprojects {
 	apply plugin: 'java-library'
+	apply plugin: 'jacoco'
+
+	jacoco {
+		toolVersion = '0.8.14' // first line with Java 25 support
+	}
 
 	java {
 		toolchain {
@@ -35,6 +40,32 @@ subprojects {
 
 	tasks.withType(Test).configureEach {
 		useJUnitPlatform()
+		finalizedBy 'jacocoTestReport' // per-module report: <module>/build/reports/jacoco/test/html/index.html
+	}
+
+	tasks.withType(JacocoReport).configureEach {
+		reports {
+			xml.required = true // for CI
+			html.required = true
+		}
+	}
+}
+
+// One report across every module: ./gradlew test jacocoAggregateReport
+// (The per-module reports only show what that module's OWN tests cover.)
+gradle.projectsEvaluated {
+	tasks.register('jacocoAggregateReport', JacocoReport) {
+		group = 'verification'
+		description = 'Coverage of all modules combined, from all modules\' tests.'
+		def modules = subprojects.toList()
+		dependsOn modules.collect { it.tasks.withType(Test) }
+		executionData.from(modules.collect { m -> m.fileTree(m.layout.buildDirectory.dir('jacoco')) { include '*.exec' } })
+		sourceDirectories.from(modules.collect { it.sourceSets.main.allSource.srcDirs })
+		classDirectories.from(modules.collect { it.sourceSets.main.output.classesDirs })
+		reports {
+			xml.required = true
+			html.required = true
+		}
 	}
 }
 
