@@ -32,6 +32,23 @@ Why an `events` module? `order` listens to inventory's events and `inventory` li
 
 `InventoryListener` is both a listener and a publisher: its stock update and the `StockReserved`/`StockRejected` event commit together.
 
+## RabbitMQ is optional
+
+By default there is no RabbitMQ at all: events travel in-process through Spring's `ApplicationEventPublisher` and Modulith's event publication registry, and you need nothing but Postgres (and an SMTP server). Run with the `rabbitmq` profile and events marked `@Externalized` are *also* forwarded to the `domain.events` exchange:
+
+```bash
+SPRING_PROFILES_ACTIVE=rabbitmq ./gradlew bootRun        # needs a RabbitMQ (spring.rabbitmq.*)
+./gradlew bootTestRun --args='--spring.profiles.active=rabbitmq'   # RabbitMQ in a Testcontainers container
+```
+
+How it works - purely conditionals, nothing probes a broker:
+
+- `application.yaml` excludes Boot's `RabbitAutoConfiguration` (and turns Modulith's externalization off) unless the `rabbitmq` profile is active. No profile, no `RabbitTemplate` bean.
+- `EventsRabbitAutoConfiguration` (exchange + JSON converter) is `@ConditionalOnBean(RabbitTemplate.class)`. It is a registered *auto-configuration*, ordered after Boot's Rabbit configuration, because `@ConditionalOnBean` is only reliable there.
+- Listeners and publishers never mention RabbitMQ; only `@Externalized` on the events asks for it, and that annotation is simply inert when externalization is off.
+
+Tests mirror this: `InProcessModeTest` and the other tests start only Postgres and Mailpit; `RabbitModeTest`, `RabbitOrderFlowTest` (the same scenarios as `OrderFlowTest`, now with the broker) and `ExternalizationTest` activate the `rabbitmq` profile, which also starts a RabbitMQ container (`RabbitContainerConfiguration`). `EventsRabbitAutoConfigurationTest` checks the condition itself with no containers.
+
 ## Tests (each one is a lesson)
 
 **Unit tests** (milliseconds, no Spring context, no containers): `OrderManagementTest`, `StockResultListenerTest`, `InventoryListenerTest`, `OrderEmailListenerTest` and `ExternalizedEventsTest` (pins each event's exchange and routing key). Repositories and the event bus are replaced by tiny fakes.

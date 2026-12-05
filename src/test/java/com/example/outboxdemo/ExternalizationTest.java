@@ -9,12 +9,16 @@ import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** LESSON 2: @Externalized events also reach RabbitMQ, for consumers outside this application. */
+/** LESSON 2: with the rabbitmq profile, @Externalized events also reach RabbitMQ, for consumers outside this application. */
+@ActiveProfiles( "rabbitmq" )
+@Import( RabbitContainerConfiguration.class )
 class ExternalizationTest extends AbstractIntegrationTest {
 
     @Autowired OrderManagement orders;
