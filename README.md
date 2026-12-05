@@ -34,6 +34,12 @@ Why an `events` module? `order` listens to inventory's events and `inventory` li
 
 ## Tests (each one is a lesson)
 
+**Unit tests** (milliseconds, no Spring context, no containers): `OrderManagementTest`, `StockResultListenerTest`, `InventoryListenerTest`, `OrderEmailListenerTest` and `ExternalizedEventsTest` (pins each event's exchange and routing key). Repositories and the event bus are replaced by tiny fakes.
+
+**Repository / adapter tests** (Testcontainers): `OrderRepositoryTest` and `StockRepositoryTest` against real Postgres with the Liquibase schema, `OrderEmailListenerSmtpTest` against Mailpit.
+
+**Module and integration tests:**
+
 - `ModularityTests` - no module cycles, no reaching into another module's internals; writes C4/PlantUML docs to `build/spring-modulith-docs`.
 - `EventPublicationTest` - order and event row commit/roll back together; rows complete after listeners run.
 - `OrderFlowTest` - end to end through Postgres, RabbitMQ and an SMTP server (Mailpit).
