@@ -42,6 +42,9 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	testLogging {
+		exceptionFormat = 'full' // show why a test failed in the CI log, not just which one
+	}
 	finalizedBy 'jacocoTestReport' // coverage report after every test run: build/reports/jacoco/test/html/index.html
 }
 

@@ -6,12 +6,10 @@ import com.example.outboxdemo.outbox.configuration.OutboxMessagingConfiguration;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-@Component
 class RabbitOutboxPublisherAdapter implements PublishOutboxMessagesPort {
 
     private final RabbitTemplate rabbitTemplate;

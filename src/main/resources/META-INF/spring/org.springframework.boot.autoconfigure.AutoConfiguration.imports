@@ -1,0 +1,5 @@
+com.example.outboxdemo.outbox.adapter.out.messaging.OutboxRabbitAutoConfiguration
+com.example.outboxdemo.outbox.adapter.out.inprocess.OutboxInProcessAutoConfiguration
+com.example.outboxdemo.order.adapter.in.messaging.OrderRabbitAutoConfiguration
+com.example.outboxdemo.inventory.adapter.in.messaging.InventoryRabbitAutoConfiguration
+com.example.outboxdemo.notification.adapter.in.messaging.NotificationRabbitAutoConfiguration

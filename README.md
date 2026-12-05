@@ -43,6 +43,34 @@ Consumer side: record each message id in `processed_message` **in the same trans
 | Idempotent consumer | `outbox/inbox/InboxGuard` + the `*Listener` classes |
 | Retries / dead letters | `application.yaml`, `OutboxMessagingConfiguration` |
 
+## RabbitMQ is optional
+
+By default there is no RabbitMQ at all: the relay hands each outbox message to the consumers **in-process**, as a Spring application event, and you need nothing but Postgres (and an SMTP server). Run with the `rabbitmq` profile and the very same outbox rows go to the `domain.events` exchange instead:
+
+```bash
+SPRING_PROFILES_ACTIVE=rabbitmq ./gradlew bootRun                   # needs a RabbitMQ (spring.rabbitmq.*)
+./gradlew bootTestRun --args='--spring.profiles.active=rabbitmq'    # RabbitMQ in a Testcontainers container
+```
+
+This is exactly what the hexagonal structure is for - only adapters change, no use case, service or domain class does:
+
+| Port | In-process (default) | RabbitMQ |
+|---|---|---|
+| `PublishOutboxMessagesPort` (relay -> world) | `SpringEventOutboxPublisherAdapter` publishes an `OutboxMessageRelayed` event | `RabbitOutboxPublisherAdapter` sends to the exchange and waits for confirms |
+| consumers (world -> use cases) | `*EventListener` (`@EventListener`) | `*Listener` (`@RabbitListener`) |
+
+Both consumer adapters hand the message to the same `*Handler`, which parses it and runs the use case through `InboxGuard`, so behaviour is identical on either transport.
+
+How it is switched - purely conditionals, nothing probes a broker:
+
+- `application.yaml` excludes Boot's `RabbitAutoConfiguration` unless the `rabbitmq` profile is active. No profile, no `RabbitTemplate` bean.
+- Every RabbitMQ adapter (publisher, queues/bindings, listeners) lives in a `*RabbitAutoConfiguration` that is `@ConditionalOnBean(RabbitTemplate.class)`. They are registered auto-configurations, ordered after Boot's Rabbit configuration, because `@ConditionalOnBean` is only reliable there.
+- `OutboxInProcessAutoConfiguration` is `@ConditionalOnMissingBean(PublishOutboxMessagesPort.class)`, ordered after the Rabbit one: it is the fallback.
+
+Trade-offs of the in-process transport: the consumers run inside the relay's transaction, so a failing consumer rolls back and retries the batch on the next poll (the inbox makes that safe), but a message that can *never* be processed blocks the relay - RabbitMQ would dead-letter it after a few attempts. And there is no second process to consume: use RabbitMQ when consumers live elsewhere.
+
+Tests mirror this: the default tests start only Postgres and Mailpit; `RabbitModeTest`, `RabbitOrderFlowTest` (the same scenarios as `OrderFlowTest`), `RabbitDuplicateDeliveryTest` and `RabbitOutboxPublisherAdapterTest` activate the `rabbitmq` profile, which also starts a RabbitMQ container (`RabbitContainerConfiguration`). `OutboxPublisherSelectionTest` checks the selection rule with no containers.
+
 ## Tests (each one is a lesson)
 
 **Unit tests** (milliseconds, no Spring context, no containers): the output ports are replaced by lambdas, which is what the hexagonal structure buys you.
@@ -64,7 +92,7 @@ Consumer side: record each message id in `processed_message` **in the same trans
 
 - `OutboxAtomicityTest` - order and outbox row commit/rollback together; recording outside a transaction is refused.
 - `OrderFlowTest` - end to end: order -> stock -> emails, in-stock and out-of-stock.
-- `DuplicateDeliveryTest` - the same message delivered twice sends one email.
+- `InProcessDuplicateDeliveryTest` / `RabbitDuplicateDeliveryTest` - the same message delivered twice sends one email, on either transport.
 
 ## Dependency scanning
 

@@ -5,6 +5,7 @@ spring:
     virtual:
       enabled: true
   rabbitmq:
+    # (RabbitMQ settings - only used when the `rabbitmq` profile is active, see the end of this file.)
     # Publisher confirms: the relay waits for the broker to acknowledge each batch before it
     # marks outbox rows as published. Without this, "send" only means "handed to the client".
     publisher-confirm-type: simple
@@ -29,3 +30,18 @@ outbox:
 logging:
   level:
     com.example.outboxdemo: debug
+
+---
+# DEFAULT: no RabbitMQ. The relay hands outbox messages to the consumers in-process, as Spring application
+# events (SpringEventOutboxPublisherAdapter). Boot's Rabbit auto-configuration is switched off, so there is
+# no RabbitTemplate bean.
+#
+# To enable RabbitMQ run with the `rabbitmq` profile (SPRING_PROFILES_ACTIVE=rabbitmq). Boot then creates the
+# RabbitTemplate, and every RabbitMQ adapter in this application follows that bean (the *RabbitAutoConfiguration
+# classes): the relay publishes to the broker and the consumers listen on their queues.
+spring:
+  config:
+    activate:
+      on-profile: "!rabbitmq"
+  autoconfigure:
+    exclude: org.springframework.boot.rabbitmq.autoconfigure.RabbitAutoConfiguration

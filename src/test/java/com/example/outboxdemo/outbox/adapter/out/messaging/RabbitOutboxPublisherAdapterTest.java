@@ -1,7 +1,9 @@
 package com.example.outboxdemo.outbox.adapter.out.messaging;
 
 import com.example.outboxdemo.AbstractIntegrationTest;
+import com.example.outboxdemo.RabbitContainerConfiguration;
 import com.example.outboxdemo.outbox.application.domain.model.OutboxMessage;
+import com.example.outboxdemo.outbox.application.port.out.PublishOutboxMessagesPort;
 import com.example.outboxdemo.outbox.configuration.OutboxMessagingConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.BindingBuilder;
@@ -10,6 +12,8 @@ import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -18,9 +22,11 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Adapter test against a real RabbitMQ (Testcontainers): what actually lands on the broker. */
+@ActiveProfiles( "rabbitmq" )
+@Import( RabbitContainerConfiguration.class )
 class RabbitOutboxPublisherAdapterTest extends AbstractIntegrationTest {
 
-    @Autowired RabbitOutboxPublisherAdapter adapter;
+    @Autowired PublishOutboxMessagesPort adapter; // with the rabbitmq profile this is the RabbitMQ adapter
     @Autowired RabbitTemplate rabbitTemplate;
     @Autowired RabbitAdmin rabbitAdmin;
 

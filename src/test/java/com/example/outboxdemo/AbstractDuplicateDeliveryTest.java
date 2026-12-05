@@ -1,11 +1,6 @@
 package com.example.outboxdemo;
 
-import com.example.outboxdemo.outbox.configuration.OutboxMessagingConfiguration;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.core.MessageBuilder;
-import org.springframework.amqp.core.MessageProperties;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -13,10 +8,14 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-/** LESSON 3: at-least-once delivery means duplicates happen; the inbox makes them harmless. */
-class DuplicateDeliveryTest extends AbstractIntegrationTest {
+/**
+ * LESSON 3: at-least-once delivery means duplicates happen; the inbox makes them harmless - whichever
+ * transport carries the message (see the two subclasses).
+ */
+abstract class AbstractDuplicateDeliveryTest extends AbstractIntegrationTest {
 
-    @Autowired RabbitTemplate rabbitTemplate;
+    /** Hand one outbox message to the consumers over the transport under test. */
+    abstract void deliver( String messageId, String eventType, String payload );
 
     @Test
     void sameMessageDeliveredTwiceSendsOnlyOneEmail() {
@@ -26,11 +25,8 @@ class DuplicateDeliveryTest extends AbstractIntegrationTest {
 
         // Simulate the relay crashing after the broker confirmed but before it marked the row published:
         // the very same outbox message is sent a second time.
-        for ( int i = 0; i < 2; i++ ) {
-            rabbitTemplate.send( OutboxMessagingConfiguration.EVENTS_EXCHANGE, "order.placed", MessageBuilder
-                    .withBody( payload.getBytes() ).setContentType( MessageProperties.CONTENT_TYPE_JSON )
-                    .setMessageId( messageId ).setType( "order.placed" ).build() );
-        }
+        deliver( messageId, "order.placed", payload );
+        deliver( messageId, "order.placed", payload );
 
         await().atMost( Duration.ofSeconds( 20 ) ).untilAsserted( () ->
                 assertThat( receivedEmails() ).isEqualTo( 1L ) );
