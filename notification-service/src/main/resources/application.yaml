@@ -1,6 +1,10 @@
 spring:
   application:
     name: notification-service
+  threads:
+    virtual:
+      # Mostly waiting on the broker and SMTP (blocking I/O), so cheap virtual threads fit well.
+      enabled: true
   rabbitmq:
     listener:
       simple:

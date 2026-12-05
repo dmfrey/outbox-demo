@@ -64,6 +64,8 @@ The steps, in order:
 
 **What you take on by splitting:** a network hop and its failure modes. Delivery is at-least-once, and `notification-service` has no database to de-duplicate in, so a redelivered message can send a second email. The manual-outbox branch (`main`) shows an inbox table for exactly this. Splitting is a trade, not an upgrade - the point is that the modular monolith lets you defer it until it is worth it.
 
+Both the monolith and `notification-service` run with `spring.threads.virtual.enabled=true`: the work is mostly blocking I/O (JDBC, SMTP, RabbitMQ), which is what virtual threads are for. For a demo the effect is invisible, and real concurrency is still bounded by things like the database connection pool.
+
 ## Running it
 
 ```bash
