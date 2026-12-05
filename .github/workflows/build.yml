@@ -27,6 +27,8 @@ jobs:
         with:
           name: jacoco-reports
           path: '**/build/reports/jacoco/'
+      - name: Enforce the coverage minimum (placeholder threshold, see build.gradle)
+        run: ./gradlew jacocoAggregateVerification --no-daemon
       # The shared events library must publish cleanly - and with zero dependencies.
       - name: Publish events library to the local Maven repository and check its POM
         run: |

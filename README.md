@@ -84,7 +84,7 @@ Every module carries its own tests and can run them alone - `./gradlew :inventor
 | `notification` | `OrderNotificationMapperTest`, `NotificationServiceTest`, `InProcessNotificationListenerTest` (the extraction switch) | `NotificationServiceSmtpTest` - Mailpit |
 | `notification-service` | `AmqpEventListenerTest` - the only new code the extraction needed | `NotificationServiceTest` - RabbitMQ + Mailpit |
 
-Coverage (JaCoCo): every module writes its own report to `<module>/build/reports/jacoco/test/html/index.html`, and `./gradlew test jacocoAggregateReport` combines them into `build/reports/jacoco/jacocoAggregateReport/html/index.html`. A module's own report shows what its *own* tests cover; the aggregate shows what the whole suite covers. CI prints the totals in the job summary and uploads the reports.
+Coverage (JaCoCo): every module writes its own report to `<module>/build/reports/jacoco/test/html/index.html`, and `./gradlew test jacocoAggregateReport` combines them into `build/reports/jacoco/jacocoAggregateReport/html/index.html`. A module's own report shows what its *own* tests cover; the aggregate shows what the whole suite covers. CI prints the totals in the job summary, uploads the reports and runs `jacocoAggregateVerification`, which fails if combined line coverage is below a minimum. The value in the root `build.gradle` (50%) is a **placeholder** - choose the threshold your team will defend (80-85% is a common start) and raise it over time, or try one without editing: `./gradlew test jacocoAggregateVerification -PcoverageMinimum=0.85`.
 
 The `app` tests below exercise the modules together:
 

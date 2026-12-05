@@ -53,7 +53,31 @@ subprojects {
 
 // One report across every module: ./gradlew test jacocoAggregateReport
 // (The per-module reports only show what that module's OWN tests cover.)
+// PLACEHOLDER THRESHOLD: this value is deliberately low and arbitrary. Pick the number your team
+// will actually defend (80-85% line coverage is a common starting point), then ratchet it up as
+// the codebase matures. Override per run with: ./gradlew jacocoAggregateVerification -PcoverageMinimum=0.85
+// It is checked on the combined coverage, not per module: a records-only library such as `events`
+// has little to cover on its own, and its contract is exercised by the other modules' tests.
 gradle.projectsEvaluated {
+	tasks.register('jacocoAggregateVerification', JacocoCoverageVerification) {
+		group = 'verification'
+		description = 'Fails when combined line coverage of all modules is below the minimum.'
+		def modules = subprojects.toList()
+		dependsOn modules.collect { it.tasks.withType(Test) }
+		executionData.from(modules.collect { m -> m.fileTree(m.layout.buildDirectory.dir('jacoco')) { include '*.exec' } })
+		sourceDirectories.from(modules.collect { it.sourceSets.main.allSource.srcDirs })
+		classDirectories.from(modules.collect { it.sourceSets.main.output.classesDirs })
+		violationRules {
+			rule {
+				limit {
+					counter = 'LINE'
+					value = 'COVEREDRATIO'
+					minimum = (findProperty('coverageMinimum') ?: '0.50').toBigDecimal()
+				}
+			}
+		}
+	}
+
 	tasks.register('jacocoAggregateReport', JacocoReport) {
 		group = 'verification'
 		description = 'Coverage of all modules combined, from all modules\' tests.'
