@@ -20,12 +20,12 @@ jobs:
       - name: Coverage summary
         if: always()
         run: python3 .github/scripts/coverage-summary.py 'build/reports/jacoco/test/*.xml' | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: jacoco-report
           path: build/reports/jacoco/test/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: test-reports
