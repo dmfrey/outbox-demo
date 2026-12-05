@@ -2,6 +2,12 @@
 
 The same order -> stock -> email scenario as `main`, rebuilt on **Spring Modulith**. Diff this branch against `main` to see what the framework gives you.
 
+**See also** - the other branches of this project (the table on [`main`](../../tree/main) compares all four):
+
+- [`main`](../../tree/main): hand-rolled outbox, relay and inbox; RabbitMQ optional
+- [`modulith-optional-rabbitmq`](../../tree/modulith-optional-rabbitmq): `modulith` with RabbitMQ optional (in-process by default)
+- [`modulith-gradle-modules`](../../tree/modulith-gradle-modules): `modulith` split into Gradle modules, `notification` extracted into its own service
+
 | | `main` (manual outbox, hexagonal) | `modulith` |
 |---|---|---|
 | Outbox table + writer | `outbox_message`, `RecordOutboxMessageService` (`Propagation.MANDATORY`) | Modulith's `event_publication` table (the *event publication registry*) |
