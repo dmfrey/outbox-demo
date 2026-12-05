@@ -1,6 +1,12 @@
-# outbox-demo (`modulith` branch)
+# outbox-demo (`modulith-optional-rabbitmq` branch)
 
-The same order -> stock -> email scenario as `main`, rebuilt on **Spring Modulith**. Diff this branch against `main` to see what the framework gives you.
+`modulith` with **RabbitMQ made optional**: events are delivered in-process by default and also externalized to RabbitMQ when the `rabbitmq` profile is active. Diff this branch against [`modulith`](../../compare/modulith...modulith-optional-rabbitmq) to see exactly what that takes.
+
+**See also** - the other branches of this project (the table on [`main`](../../tree/main) compares all four):
+
+- [`main`](../../tree/main): hand-rolled outbox, relay and inbox; RabbitMQ optional
+- [`modulith`](../../tree/modulith): Spring Modulith's event registry replaces the hand-rolled outbox
+- [`modulith-gradle-modules`](../../tree/modulith-gradle-modules): `modulith` split into Gradle modules, `notification` extracted into its own service
 
 | | `main` (manual outbox, hexagonal) | `modulith` |
 |---|---|---|
