@@ -45,11 +45,28 @@ Consumer side: record each message id in `processed_message` **in the same trans
 
 ## Tests (each one is a lesson)
 
+**Unit tests** (milliseconds, no Spring context, no containers): the output ports are replaced by lambdas, which is what the hexagonal structure buys you.
+
+- `OrderTest`, `PlaceOrderServiceTest` - the domain and the use case: save first, then record the outbox row; a failing outbox write propagates (so the transaction rolls back).
+- `RecordOutboxMessageServiceTest` - payload becomes JSON; the writer is `Propagation.MANDATORY`.
+- `OutboxRelayTest` - publishes then marks published in one transaction; a broker failure marks nothing and rolls back.
+- `ReserveStockServiceTest`, `SendOrderEmailServiceTest` - one outcome event per result; one subject per email kind.
+
+**Adapter tests** (one Testcontainers container per technology, each adapter tested against the real thing):
+
+- `OutboxJdbcAdapterTest` - Postgres: ordering, JSONB round trip, batch limit, and `FOR UPDATE SKIP LOCKED` (a second relay does not see rows the first one holds).
+- `InboxGuardTest` - Postgres: duplicate deliveries skipped, per-consumer tracking, rollback on failure.
+- `StockJdbcAdapterTest`, `OrderJdbcAdapterTest` - Postgres: all-or-nothing reservation; order round trip.
+- `RabbitOutboxPublisherAdapterTest` - RabbitMQ: exchange, routing key and message id on the wire.
+- `SmtpEmailAdapterTest` - Mailpit: the email really arrives.
+
+**Integration tests** (the whole application):
+
 - `OutboxAtomicityTest` - order and outbox row commit/rollback together; recording outside a transaction is refused.
 - `OrderFlowTest` - end to end: order -> stock -> emails, in-stock and out-of-stock.
 - `DuplicateDeliveryTest` - the same message delivered twice sends one email.
 
-All run against Testcontainers (Postgres, RabbitMQ, Mailpit). Docker or Podman is required.
+Everything except the unit tests runs against Testcontainers (Postgres, RabbitMQ, Mailpit). Docker or Podman is required.
 
 ```bash
 ./gradlew test
