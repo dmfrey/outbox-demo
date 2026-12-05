@@ -4,4 +4,7 @@ dependencies {
 
 	implementation 'org.springframework.boot:spring-boot-starter-mail'
 	implementation 'org.springframework.modulith:spring-modulith-events-api'
+
+	// NotificationServiceTest sends real SMTP to a Mailpit container.
+	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 }

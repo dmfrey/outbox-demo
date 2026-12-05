@@ -74,6 +74,18 @@ The steps, in order:
 
 ## Tests (each one is a lesson)
 
+Every module carries its own tests and can run them alone - `./gradlew :inventory:test` - which proves the module stands on its own:
+
+| Module | Unit tests (no containers) | Testcontainers test |
+|---|---|---|
+| `events` | `EventContractTest` - routing keys are a public contract | - |
+| `order` | `OrderManagementTest`, `StockResultListenerTest` | `OrderRepositoryTest` - Postgres, schema from the module's own migration |
+| `inventory` | `InventoryServiceTest`, `InventoryListenerTest` (shared event -> `ReservationRequest` -> shared event) | `StockRepositoryTest` - Postgres, schema from the module's own migration |
+| `notification` | `OrderNotificationMapperTest`, `NotificationServiceTest`, `InProcessNotificationListenerTest` (the extraction switch) | `NotificationServiceSmtpTest` - Mailpit |
+| `notification-service` | `AmqpEventListenerTest` - the only new code the extraction needed | `NotificationServiceTest` - RabbitMQ + Mailpit |
+
+The `app` tests below exercise the modules together:
+
 | Module | Test | Shows |
 |---|---|---|
 | `app` | `ModularityTests` | no module cycles / internals leaks across Gradle modules; generated C4 docs |
