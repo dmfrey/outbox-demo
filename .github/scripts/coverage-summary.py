@@ -19,5 +19,5 @@ print("|---|---|---|---|")
 for path in sorted(Path(".").glob(sys.argv[1] if len(sys.argv) > 1 else "**/build/reports/jacoco/**/*.xml")):
     root = ET.parse(path).getroot()
     counters = {c.get("type"): c for c in root.findall("counter")}
-    name = path.parts[0] if len(path.parts) > 4 else root.get("name", str(path))
+    name = "(whole project)" if path.parts[0] == "build" else path.parts[0]
     print(f"| {name} | {pct(counters.get('INSTRUCTION'))} | {pct(counters.get('BRANCH'))} | {pct(counters.get('LINE'))} |")
