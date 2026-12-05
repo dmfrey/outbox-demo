@@ -66,6 +66,11 @@ The steps, in order:
 
 Both the monolith and `notification-service` run with `spring.threads.virtual.enabled=true`: the work is mostly blocking I/O (JDBC, SMTP, RabbitMQ), which is what virtual threads are for. For a demo the effect is invisible, and real concurrency is still bounded by things like the database connection pool.
 
+## Dependency scanning
+
+- **OWASP dependency-check** (`./gradlew dependencyCheckAggregate`, all modules at once, report in `build/reports/dependency-check-report.html`) compares the resolved dependencies with the National Vulnerability Database and fails on CVSS 7.0 or above (a placeholder - choose your team's severity). Reviewed findings go in `config/dependency-check-suppressions.xml`, each with a reason, an owner and an expiry date. It is not part of `./gradlew build` because it downloads a large database; CI runs it weekly, on demand, and when a `build.gradle` changes (`.github/workflows/security.yml`). Add a free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) as the repository secret `NVD_API_KEY`, otherwise the download is heavily throttled.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for newer dependency and GitHub Actions versions. Dependabot says "a newer version exists"; dependency-check says "the version you use is vulnerable".
+
 ## Running it
 
 ```bash

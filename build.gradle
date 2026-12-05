@@ -3,6 +3,7 @@ import org.springframework.boot.gradle.plugin.SpringBootPlugin
 plugins {
 	id 'org.springframework.boot' version '4.2.0' apply false
 	id 'io.spring.dependency-management' version '1.1.7' apply false
+	id 'org.owasp.dependencycheck' version '13.0.0'
 	id 'jacoco' // gives the aggregate report tasks their JaCoCo classpath
 }
 
@@ -114,5 +115,20 @@ configure(subprojects.findAll { it.name != 'events' }) {
 		// Every module has its own unit tests and runs them alone: ./gradlew :inventory:test
 		testImplementation 'org.springframework.boot:spring-boot-starter-test'
 		testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	}
+}
+
+// OWASP dependency-check: ./gradlew dependencyCheckAggregate  ->  build/reports/dependency-check-report.html
+// Deliberately NOT part of `check`: it downloads the NVD database, which is slow and needs the network.
+// It scans every module in one go (this is the root project of a multi-module build).
+// CI runs it separately (.github/workflows/security.yml).
+dependencyCheck {
+	// PLACEHOLDER THRESHOLD: fail on CVSS 7.0 ("high") or above. Choose the severity your team will act on.
+	failBuildOnCVSS = 7.0f
+	suppressionFile = 'config/dependency-check-suppressions.xml'
+	formats = ['HTML', 'JSON']
+	nvd {
+		// Request a free key at https://nvd.nist.gov/developers/request-an-api-key
+		apiKey = System.getenv('NVD_API_KEY')
 	}
 }
