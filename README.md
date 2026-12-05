@@ -38,6 +38,8 @@ Why an `events` module? `order` listens to inventory's events and `inventory` li
 
 **Repository / adapter tests** (Testcontainers): `OrderRepositoryTest` and `StockRepositoryTest` against real Postgres with the Liquibase schema, `OrderEmailListenerSmtpTest` against Mailpit.
 
+Every `./gradlew test` also writes a JaCoCo coverage report to `build/reports/jacoco/test/html/index.html`; CI shows the totals in the job summary and uploads the full report as an artifact.
+
 **Module and integration tests:**
 
 - `ModularityTests` - no module cycles, no reaching into another module's internals; writes C4/PlantUML docs to `build/spring-modulith-docs`.
