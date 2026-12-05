@@ -117,20 +117,32 @@ Four branches tell one story. Start here, then compare.
 | `main` (this one) | The outbox built by hand: `outbox_message` table, `Propagation.MANDATORY` writer, a polling relay with `SKIP LOCKED` and publisher confirms, an inbox table for idempotent consumers, and hexagonal (ports & adapters) modules. RabbitMQ is optional: in-process by default, RabbitMQ with the `rabbitmq` profile. |
 | [`modulith`](../../tree/modulith) | The same scenario on Spring Modulith: the event publication registry replaces the outbox and relay, `@ApplicationModuleListener` replaces the listeners and inbox, `@Externalized` forwards events to RabbitMQ, and module boundaries are verified by a test. Plain packages instead of ports & adapters. |
 | [`modulith-optional-rabbitmq`](../../tree/modulith-optional-rabbitmq) | `modulith` with RabbitMQ made optional: events are delivered in-process by default, and externalized to RabbitMQ only when a `RabbitTemplate` bean exists (`rabbitmq` profile). Compare: [`modulith...modulith-optional-rabbitmq`](../../compare/modulith...modulith-optional-rabbitmq). |
-| [`modulith-gradle-modules`](../../tree/modulith-gradle-modules) | `modulith` split into Gradle sub-modules with a dependency-free, publishable `events` library, each module modelling the data the way it needs, and `notification` extracted into its own service (`notification-service`) to show "start with a monolith, break something out". Compare: [`modulith...modulith-gradle-modules`](../../compare/modulith...modulith-gradle-modules). |
+| [`modulith-gradle-modules`](../../tree/modulith-gradle-modules) | `modulith` split into Gradle sub-modules with a dependency-free, publishable `events` library, each module modelling the data the way it needs, and `notification` extracted into its own service (`notification-service`) to show "start with a monolith, break something out". RabbitMQ is optional here too, so the branch walks the whole [graduation path](#the-graduation-path). Compare: [`modulith...modulith-gradle-modules`](../../compare/modulith...modulith-gradle-modules). |
 
 ### What each branch has
 
 | | `main` | `modulith` | `modulith-optional-rabbitmq` | `modulith-gradle-modules` |
 |---|---|---|---|---|
 | Event delivery | hand-rolled outbox + relay + inbox | Modulith event registry | Modulith event registry | Modulith event registry |
-| RabbitMQ | optional (profile) | always on | optional (profile) | always on (needed by `notification-service`) |
+| RabbitMQ | optional (profile) | always on | optional (profile) | optional (profile); required for `notification-service` |
 | Structure | hexagonal modules | packages per module | packages per module | Gradle sub-modules + extracted service |
 | Unit tests | yes | yes | yes | yes, per module |
 | Testcontainers tests | Postgres, RabbitMQ, Mailpit | Postgres, RabbitMQ, Mailpit | Postgres, Mailpit (RabbitMQ with the profile) | per module + app |
 | JaCoCo coverage + placeholder threshold | yes | yes | yes | per module + aggregate |
 | OWASP dependency-check + Dependabot | yes | yes | yes | yes |
 | Spring Boot / Java / Gradle | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 |
+
+### The graduation path
+
+If you want the realm of possibilities rather than a comparison, `modulith-gradle-modules` is the recommended route. It is one branch, three stages, and the business code does not change between them:
+
+| Stage | What runs | How | Needs |
+|---|---|---|---|
+| **1. Modular monolith, Spring events only** (default) | One app; events travel in-process, made durable by Modulith's event publication registry (the outbox). | `./gradlew :app:bootRun` | Postgres, SMTP |
+| **2. Add RabbitMQ** | Same app; events are *also* externalised to the broker. | `SPRING_PROFILES_ACTIVE=rabbitmq ./gradlew :app:bootRun` | + RabbitMQ |
+| **3. Separate apps with specific functionality** | `notification-service` consumes from the broker; the monolith stops sending emails itself. | start `notification-service`, set `notification.in-process.enabled=false` in the monolith | stage 2 (the broker is how the service gets its events) |
+
+Stage 3 requires stage 2. Details, and how "optional" works, are in the [branch README](../../tree/modulith-gradle-modules#the-graduation-path). The other branches fill in the "why" behind each stage: `main` builds the outbox by hand, `modulith` replaces it with the framework, and `modulith-optional-rabbitmq` is the small focused version of stage 2.
 
 **Suggested way to learn it:** read this branch first (every moving part is visible), then compare against the framework version: [`main...modulith`](../../compare/main...modulith). After that, `modulith-optional-rabbitmq` shows how little changes when the broker becomes optional, and `modulith-gradle-modules` shows the next step when a module outgrows the monolith.
 
