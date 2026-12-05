@@ -23,3 +23,21 @@ spring:
 logging:
   level:
     com.example.outboxdemo: debug
+
+---
+# DEFAULT: no RabbitMQ. Events are delivered in-process only (ApplicationEventPublisher + Modulith's
+# event publication registry). Boot's Rabbit auto-configuration is switched off, so there is no
+# RabbitTemplate bean, and Modulith's externalizer - which needs one - is switched off with it.
+#
+# To graduate to RabbitMQ run with the `rabbitmq` profile (SPRING_PROFILES_ACTIVE=rabbitmq). Boot then
+# creates the RabbitTemplate and everything RabbitMQ-specific follows that bean (MessagingConfiguration).
+spring:
+  config:
+    activate:
+      on-profile: "!rabbitmq"
+  autoconfigure:
+    exclude: org.springframework.boot.rabbitmq.autoconfigure.RabbitAutoConfiguration
+  modulith:
+    events:
+      externalization:
+        enabled: false

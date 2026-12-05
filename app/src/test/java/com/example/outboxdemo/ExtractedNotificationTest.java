@@ -1,5 +1,7 @@
 package com.example.outboxdemo;
 
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 import com.example.outboxdemo.order.OrderLine;
 import com.example.outboxdemo.order.OrderManagement;
 import com.example.outboxdemo.order.OrderStatus;
@@ -19,6 +21,8 @@ import static org.awaitility.Awaitility.await;
  * leave for RabbitMQ (see ExternalizationTest), where the extracted service picks them up.
  */
 @TestPropertySource( properties = "notification.in-process.enabled=false" )
+@ActiveProfiles( "rabbitmq" )
+@Import( RabbitContainerConfiguration.class )
 class ExtractedNotificationTest extends AbstractIntegrationTest {
 
     @Autowired OrderManagement orders;

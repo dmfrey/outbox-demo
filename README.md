@@ -21,6 +21,20 @@ notification-service/   a second Spring Boot app: the notification module + a Ra
 
 No module depends on another module. Each depends only on `events`.
 
+## The graduation path
+
+This branch is meant to be walked in order. Each stage adds one thing and changes one setting; the business code never changes.
+
+| Stage | What runs | How | Needs |
+|---|---|---|---|
+| **1. Modular monolith, Spring events only** (default) | `app` alone. Events travel in-process through `ApplicationEventPublisher`, made durable by Modulith's event publication registry (the outbox). | `./gradlew :app:bootRun` | Postgres, SMTP |
+| **2. Add RabbitMQ** | Same app; events are *also* externalised to the `domain.events` exchange. Listeners still run in-process. | `SPRING_PROFILES_ACTIVE=rabbitmq ./gradlew :app:bootRun` | + RabbitMQ |
+| **3. Extract a service** | `notification-service` consumes from the broker; the monolith stops sending emails itself. | start `notification-service`, then set `notification.in-process.enabled=false` in the monolith | stage 2 (the broker is how the service gets its events) |
+
+Stage 3 *requires* stage 2: if the monolith is not publishing to RabbitMQ, the extracted service never hears about an order, and turning off the in-process listener would mean nobody sends emails.
+
+**How "optional" works.** There is no probing for a broker and no feature flag in the code. By default `application.yaml` excludes Boot's `RabbitAutoConfiguration`, so no `RabbitTemplate` bean exists, and Modulith's externaliser is switched off. `MessagingConfiguration` (exchange, JSON converter, event routing) is an auto-configuration conditional on a `RabbitTemplate` bean: the `rabbitmq` profile lets Boot create one, and the rest follows. Supply your own `RabbitTemplate` and you get the same result.
+
 ## 1. The shared events library
 
 `events` is the only thing modules (or services) share. It is **not** a domain model - just message shapes:
@@ -62,7 +76,7 @@ What changes - and what does not:
 
 The steps, in order:
 
-1. The monolith already externalizes `OrderPlaced`, `StockReserved` and `StockRejected` to the `domain.events` exchange.
+1. Stage 2 first: with the `rabbitmq` profile the monolith externalizes `OrderPlaced`, `StockReserved` and `StockRejected` to the `domain.events` exchange.
 2. Start `notification-service`: it declares its own queue, bound to those routing keys, and runs the same module.
 3. In the monolith set `notification.in-process.enabled=false` (or remove `implementation project(':notification')`). Otherwise both would send an email.
 
@@ -81,7 +95,8 @@ Both the monolith and `notification-service` run with `spring.threads.virtual.en
 
 ```bash
 ./gradlew build                       # all modules, all tests (needs Docker or Podman for Testcontainers)
-./gradlew :app:bootTestRun            # the monolith against throwaway containers
+./gradlew :app:bootTestRun            # stage 1 against throwaway containers (Postgres, Mailpit)
+./gradlew :app:bootTestRun --args='--spring.profiles.active=rabbitmq'   # stage 2: + RabbitMQ
 ./gradlew :events:publishToMavenLocal # the shared library, to ~/.m2
 ```
 
@@ -105,7 +120,10 @@ The `app` tests below exercise the modules together:
 |---|---|---|
 | `app` | `ModularityTests` | no module cycles / internals leaks across Gradle modules; generated C4 docs |
 | `app` | `EventPublicationTest` | order + event commit/roll back together (Modulith's registry) |
-| `app` | `OrderFlowTest` | end to end through Postgres, RabbitMQ and an SMTP server |
-| `app` | `ExternalizationTest` | events reach RabbitMQ |
-| `app` | `ExtractedNotificationTest` | monolith with notification handed off |
+| `app` | `OrderFlowTest` | stage 1: end to end through Postgres and an SMTP server, no broker |
+| `app` | `InProcessModeTest` | stage 1: no `RabbitTemplate`, nothing that depends on one |
+| `app` | `MessagingConfigurationTest` | the condition itself (`ApplicationContextRunner`, no containers) |
+| `app` | `RabbitModeTest`, `RabbitOrderFlowTest` | stage 2: the same flow with the broker also in the loop (`rabbitmq` profile) |
+| `app` | `ExternalizationTest` | stage 2: events reach RabbitMQ |
+| `app` | `ExtractedNotificationTest` | stage 3, monolith side: notification handed off (needs the broker) |
 | `notification-service` | `NotificationServiceTest` | the extracted module, on its own |

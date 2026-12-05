@@ -1,5 +1,7 @@
 package com.example.outboxdemo;
 
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 import com.example.outboxdemo.order.OrderLine;
 import com.example.outboxdemo.order.OrderManagement;
 import org.junit.jupiter.api.Test;
@@ -15,6 +17,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** LESSON 2: @Externalized events also reach RabbitMQ, for consumers outside this application. */
+@ActiveProfiles( "rabbitmq" )
+@Import( RabbitContainerConfiguration.class )
 class ExternalizationTest extends AbstractIntegrationTest {
 
     @Autowired OrderManagement orders;
