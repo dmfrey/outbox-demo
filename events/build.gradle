@@ -13,7 +13,7 @@ java {
 
 // Test-only dependencies. They never reach the published POM (which must stay dependency-free).
 dependencies {
-	testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.1.2')
+	testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.2.0')
 	testImplementation 'org.junit.jupiter:junit-jupiter'
 	testImplementation 'org.assertj:assertj-core'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
