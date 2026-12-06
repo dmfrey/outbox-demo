@@ -196,7 +196,7 @@ sequenceDiagram
     N->>S: send email
     S--xN: connection refused
     N--xDB: listener failed
-    Note over DB: row stays incomplete (no completion_date); the order is unaffected
+    Note over DB: row stays incomplete (no completion_date) - the order is unaffected
     Note over S: the mail server comes back
     DB->>N: resubmit incomplete publications (on restart, or on demand)
     N->>S: send email (ok)
