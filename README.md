@@ -21,6 +21,31 @@ notification-service/   a second Spring Boot app: the notification module + a Ra
 
 No module depends on another module. Each depends only on `events`.
 
+## How an order flows (stage 1)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant O as order
+    participant DB as Postgres
+    participant I as inventory
+    participant N as notification
+    C->>O: POST /orders
+    O->>DB: one transaction: INSERT orders + event_publication rows (OrderPlaced, one per listener)
+    O-->>C: 202 Accepted
+    Note over DB,N: afterwards, asynchronously, each listener in its own transaction
+    DB->>I: OrderPlaced
+    I->>DB: reserve stock + publish StockReserved (same transaction), mark completed
+    DB->>N: OrderPlaced
+    N->>N: send "received" email, mark completed
+    DB->>O: StockReserved
+    O->>DB: order CONFIRMED, mark completed
+    DB->>N: StockReserved
+    N->>N: send "confirmed" email, mark completed
+```
+
+The `event_publication` rows are the outbox. A row without a `completion_date` is an event whose listener has not succeeded yet.
+
 ## Before you start
 
 - **Java 25** (the Gradle toolchain downloads it if you only have another JDK).
@@ -83,6 +108,21 @@ This branch is meant to be walked in order. Each stage adds one thing and change
 | **1. Modular monolith, Spring events only** (default) | `app` alone. Events travel in-process through `ApplicationEventPublisher`, made durable by Modulith's event publication registry (the outbox). | `./gradlew :app:bootRun` | Postgres, SMTP |
 | **2. Add RabbitMQ** | Same app; events are *also* externalised to the `domain.events` exchange. Listeners still run in-process. | `SPRING_PROFILES_ACTIVE=rabbitmq ./gradlew :app:bootRun` | + RabbitMQ |
 | **3. Extract a service** | `notification-service` consumes from the broker; the monolith stops sending emails itself. | start `notification-service`, then set `notification.in-process.enabled=false` in the monolith | stage 2 (the broker is how the service gets its events) |
+
+```mermaid
+flowchart LR
+    subgraph S1["Stage 1: modular monolith"]
+        A1["app<br/>Spring events + event_publication"]
+    end
+    subgraph S2["Stage 2: + RabbitMQ"]
+        A2["app<br/>same, also externalises events"] --> MQ[("RabbitMQ<br/>domain.events")]
+    end
+    subgraph S3["Stage 3: separate apps"]
+        A3["app<br/>notification in-process OFF"] --> MQ3[("RabbitMQ")]
+        MQ3 --> NS["notification-service"]
+    end
+    S1 -->|"rabbitmq profile"| S2 -->|"start notification-service,<br/>notification.in-process.enabled=false"| S3
+```
 
 Stage 3 *requires* stage 2: if the monolith is not publishing to RabbitMQ, the extracted service never hears about an order, and turning off the in-process listener would mean nobody sends emails.
 
@@ -147,6 +187,22 @@ Both the monolith and `notification-service` run with `spring.threads.virtual.en
 2. **Nothing is lost.** The notification listener fails, and its two publications (order received, order confirmed) stay *incomplete* in `event_publication` (`completion_date IS NULL`).
 3. **The retry.** When the mail server is back, outstanding publications are resubmitted - in production by `spring.modulith.events.republish-outstanding-events-on-restart` at the next start (or `IncompleteEventPublications` on demand, which the test calls). The emails go out and the rows complete.
 
+```mermaid
+sequenceDiagram
+    participant DB as event_publication
+    participant N as notification listener
+    participant S as SMTP server
+    DB->>N: OrderPlaced
+    N->>S: send email
+    S--xN: connection refused
+    N--xDB: listener failed
+    Note over DB: row stays incomplete (no completion_date); the order is unaffected
+    Note over S: the mail server comes back
+    DB->>N: resubmit incomplete publications (on restart, or on demand)
+    N->>S: send email (ok)
+    N->>DB: mark completed
+```
+
 To see it by hand: run stage 1, stop the SMTP server (Mailpit), place an order, look at `SELECT listener_id, completion_date FROM event_publication;`, start the SMTP server and restart the app.
 
 The limit is the at-least-once guarantee: if a first attempt half-succeeded before failing, the retry can repeat it (a second email). That is why consumers should be idempotent - see the inbox in `main`.
@@ -191,6 +247,28 @@ The fastest way to understand a guarantee is to remove it. Use the persistent ru
 
 **3. Extract without the broker.** Stop the app and restart it with the extraction switch but without RabbitMQ: `./gradlew :app:bootRun --args='--notification.in-process.enabled=false'`, then place an order.
 *Expected:* the order is confirmed but **no email is ever sent** - the monolith stopped sending them, and nothing carries the events to a `notification-service`. This is why stage 3 requires stage 2. Now do it properly (`docker compose --profile rabbitmq up -d`, then `SPRING_PROFILES_ACTIVE=local,rabbitmq ./gradlew :app:bootRun --args='--notification.in-process.enabled=false'` and `./gradlew :notification-service:bootRun` in another terminal): the email comes from the other process.
+
+## When not to use this
+
+An outbox is a cost: an extra table, a way to retry and watch it, at-least-once delivery that forces every consumer to be idempotent, and housekeeping. It is worth it when losing or duplicating an event is expensive. Think twice when:
+
+- **Nothing outside your database needs to hear about the change.** If a single transaction covers everything, you do not have the dual-write problem.
+- **Losing an occasional event is acceptable** (a best-effort analytics ping, a cache that also expires on its own).
+- **You can publish *from the database*.** Change-data-capture (for example Debezium reading the write-ahead log) gives the same guarantee without polling, at the price of more infrastructure.
+- **The event rate is very high.** One row per event plus polling becomes the bottleneck.
+- **You cannot make consumers idempotent.** Fix that first.
+
+And the split itself: **do not extract a module** (stage 3) until it earns it - independent scaling, a different team, a different release cadence, or a different failure profile. A modular monolith with an outbox already gives you the boundaries; a network hop gives you new failure modes.
+
+## Glossary
+
+- **Dual write** - writing to two systems (database and broker) with no shared transaction; a crash between them leaves them inconsistent.
+- **Transactional outbox** - an event record written in the same transaction as the state change; a separate step delivers it. Here: Modulith's `event_publication` table.
+- **Externalising** - forwarding an in-process event to a broker (stage 2).
+- **At-least-once delivery** - every event arrives, possibly more than once.
+- **Idempotent consumer / inbox** - a consumer that remembers what it has handled, so a repeat is harmless. See the inbox in `main`.
+- **Change-data-capture (CDC)** - reading the database's own change log to publish events.
+- **Modular monolith** - one deployable with enforced module boundaries (checked here by `ModularityTests` and by Gradle sub-modules).
 
 ## Dependency scanning
 
