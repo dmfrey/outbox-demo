@@ -33,6 +33,31 @@ Producer side: write the event to an `outbox_message` row **in the same transact
 Relay: a poller forwards unpublished rows to the broker (**at-least-once**).
 Consumer side: record each message id in `processed_message` **in the same transaction** as the work (**idempotent consumer**).
 
+### When a consumer fails
+
+The same flow with the mail server down (default, in-process transport - `FailureAndRetryTest`, and exercise 2 below):
+
+```mermaid
+sequenceDiagram
+    participant R as OutboxRelay
+    participant DB as Postgres
+    participant N as notification
+    participant S as SMTP server
+    loop every poll, until it succeeds
+        R->>DB: BEGIN, load unpublished rows (FOR UPDATE SKIP LOCKED)
+        R->>N: deliver in-process (same transaction)
+        N->>S: send email
+        S--xN: connection refused
+        N--xR: exception
+        R->>DB: ROLLBACK - rows stay unpublished, no inbox record, no stock change
+    end
+    Note over S: the mail server comes back
+    R->>DB: BEGIN, load the same rows
+    R->>N: deliver
+    N->>S: send email (ok)
+    R->>DB: mark published, COMMIT
+```
+
 ## Before you start
 
 - **Java 25** (the Gradle toolchain downloads it if you only have another JDK).
@@ -223,6 +248,26 @@ Everything except the unit tests runs against Testcontainers: Postgres and Mailp
 ./gradlew test
 ./gradlew bootTestRun     # run the app against throwaway containers
 ```
+
+## When not to use this
+
+An outbox is a cost: an extra table, a relay to run and watch, at-least-once delivery that forces every consumer to be idempotent, and housekeeping. It is worth it when losing or duplicating an event is expensive. Think twice when:
+
+- **Nothing outside your database needs to hear about the change.** If a single transaction covers everything, you do not have the dual-write problem.
+- **Losing an occasional event is acceptable** (a best-effort analytics ping, a cache invalidation that also expires on its own). "Save, then publish" is simpler and fails rarely.
+- **You can publish *from the database*.** Change-data-capture (for example Debezium reading the write-ahead log) gives the same guarantee without a polling relay, at the price of running more infrastructure.
+- **The event rate is very high.** A polling relay and one row per event become the bottleneck; look at CDC or a log-based design.
+- **You cannot make consumers idempotent.** Without that, at-least-once turns into "sometimes twice" - fix the consumer first.
+
+## Glossary
+
+- **Dual write** - writing to two systems (database and broker) with no shared transaction; a crash between them leaves them inconsistent.
+- **Transactional outbox** - an event table written in the same transaction as the state change; a separate process forwards it to the broker.
+- **Relay** - the process that reads unpublished outbox rows and publishes them.
+- **At-least-once delivery** - every message arrives, but possibly more than once.
+- **Idempotent consumer / inbox** - a consumer that records the ids of messages it has handled, so a repeat is skipped.
+- **Dead-letter queue** - where a broker puts messages that keep failing, instead of redelivering forever.
+- **Change-data-capture (CDC)** - reading the database's own change log to publish events, an alternative to a polling relay.
 
 ## Branches
 
