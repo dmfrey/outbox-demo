@@ -8,6 +8,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -100,6 +102,48 @@ class OutboxJdbcAdapterTest extends AbstractIntegrationTest {
             release.countDown();
             relayA.get( 10, TimeUnit.SECONDS );
         }
+    }
+
+    @Test
+    void purgeDeletesOldPublishedRowsButNeverUnpublishedOnes() {
+        var oldPublished = message( "1" );
+        var recentPublished = message( "2" );
+        var oldButUnpublished = message( "3" );
+        adapter.save( oldPublished );
+        adapter.save( recentPublished );
+        adapter.save( oldButUnpublished );
+        adapter.markPublished( List.of( oldPublished.id(), recentPublished.id() ) );
+        age( "outbox_message", "published_at", oldPublished.id(), 10 );
+        age( "outbox_message", "created_at", oldButUnpublished.id(), 10 );
+
+        var deleted = adapter.deletePublishedBefore( Instant.now().minus( 7, ChronoUnit.DAYS ) );
+
+        assertThat( deleted ).isEqualTo( 1 );
+        assertThat( jdbc.sql( "SELECT id FROM outbox_message" ).query( UUID.class ).list() )
+                .containsExactlyInAnyOrder( recentPublished.id(), oldButUnpublished.id() );
+    }
+
+    @Test
+    void purgeDeletesOnlyOldInboxRecords() {
+        var oldId = UUID.randomUUID();
+        var recentId = UUID.randomUUID();
+        jdbc.sql( "INSERT INTO processed_message (consumer, message_id) VALUES ('c', :id)" ).param( "id", oldId ).update();
+        jdbc.sql( "INSERT INTO processed_message (consumer, message_id) VALUES ('c', :id)" ).param( "id", recentId ).update();
+        age( "processed_message", "processed_at", oldId, 20, "message_id" );
+
+        var deleted = adapter.deleteProcessedBefore( Instant.now().minus( 14, ChronoUnit.DAYS ) );
+
+        assertThat( deleted ).isEqualTo( 1 );
+        assertThat( jdbc.sql( "SELECT message_id FROM processed_message" ).query( UUID.class ).list() ).containsExactly( recentId );
+    }
+
+    private void age( String table, String column, UUID id, int days ) {
+        age( table, column, id, days, "id" );
+    }
+
+    private void age( String table, String column, UUID id, int days, String idColumn ) {
+        jdbc.sql( "UPDATE " + table + " SET " + column + " = now() - make_interval(days => :days) WHERE " + idColumn + " = :id" )
+                .param( "days", days ).param( "id", id ).update();
     }
 
     private static void await( CountDownLatch latch ) {

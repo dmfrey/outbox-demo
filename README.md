@@ -78,11 +78,12 @@ Tests mirror this: the default tests start only Postgres and Mailpit; `RabbitMod
 - `OrderTest`, `PlaceOrderServiceTest` - the domain and the use case: save first, then record the outbox row; a failing outbox write propagates (so the transaction rolls back).
 - `RecordOutboxMessageServiceTest` - payload becomes JSON; the writer is `Propagation.MANDATORY`.
 - `OutboxRelayTest` - publishes then marks published in one transaction; a broker failure marks nothing and rolls back.
+- `PurgeOutboxHistoryServiceTest` - housekeeping: each table is purged after its own retention, and an inbox shorter than the outbox is refused.
 - `ReserveStockServiceTest`, `SendOrderEmailServiceTest` - one outcome event per result; one subject per email kind.
 
 **Adapter tests** (one Testcontainers container per technology, each adapter tested against the real thing):
 
-- `OutboxJdbcAdapterTest` - Postgres: ordering, JSONB round trip, batch limit, and `FOR UPDATE SKIP LOCKED` (a second relay does not see rows the first one holds).
+- `OutboxJdbcAdapterTest` - Postgres: ordering, JSONB round trip, batch limit, `FOR UPDATE SKIP LOCKED` (a second relay does not see rows the first one holds), and the purge queries (old published rows go, unpublished rows never do).
 - `InboxGuardTest` - Postgres: duplicate deliveries skipped, per-consumer tracking, rollback on failure.
 - `StockJdbcAdapterTest`, `OrderJdbcAdapterTest` - Postgres: all-or-nothing reservation; order round trip.
 - `RabbitOutboxPublisherAdapterTest` - RabbitMQ: exchange, routing key and message id on the wire.
@@ -93,6 +94,26 @@ Tests mirror this: the default tests start only Postgres and Mailpit; `RabbitMod
 - `OutboxAtomicityTest` - order and outbox row commit/rollback together; recording outside a transaction is refused.
 - `OrderFlowTest` - end to end: order -> stock -> emails, in-stock and out-of-stock.
 - `InProcessDuplicateDeliveryTest` / `RabbitDuplicateDeliveryTest` - the same message delivered twice sends one email, on either transport.
+- `FailureAndRetryTest` - the mail server is down: the order is still accepted, the batch rolls back, nothing is lost or half-done, and everything is delivered exactly once when the server returns.
+
+## Failure and retry
+
+`FailureAndRetryTest` takes the mail server down while an order is placed (default, in-process transport):
+
+1. **The order is accepted regardless.** It commits together with its outbox row; email is not part of that transaction.
+2. **The batch rolls back as a whole.** The relay runs the consumers inside its own transaction, so a failing consumer undoes the batch: the outbox rows stay unpublished, the inbox records are *not* written, stock is *not* reserved. Nothing is half-done. The relay tries again on every poll.
+3. **Exactly-once effect once the server is back.** The next poll succeeds: one email per event and the stock reserved once, although the batch was attempted many times. The attempts are safe because every side effect either committed with the batch or never happened - and, for the cases where a duplicate does slip through (a relay crash after the broker confirmed), the inbox skips it (`*DuplicateDeliveryTest`).
+
+With RabbitMQ the failure handling is different: the listener retries a few times, then the message is dead-lettered instead of blocking anything. The in-process transport's trade-off is the opposite: a message that can *never* succeed blocks the relay. Which you prefer is a real design decision.
+
+## Housekeeping: both tables grow
+
+The pattern leaves history behind: every published event stays in `outbox_message` and every handled message in `processed_message` (the inbox). Neither is read to do work, but both grow with every event. A nightly job (`OutboxHousekeepingScheduler`, an input adapter calling `PurgeOutboxHistoryUseCase`) deletes them after a retention period (`outbox.housekeeping.outbox-retention`, default 7 days; `...inbox-retention`, default 14 days; `...cron`). Both are placeholders.
+
+Two rules the code enforces or follows:
+
+- **Unpublished outbox rows are never deleted** - they are work still to be done (`published_at IS NOT NULL` in the query; tested).
+- **The inbox must outlive the outbox.** A duplicate can only occur while the message can still be sent - an unpublished row, or a copy in the broker. Delete the inbox record sooner than that and a late duplicate is processed again, defeating the inbox. So `PurgeOutboxHistoryService` refuses an inbox retention shorter than the outbox retention; in practice add the longest time a message may sit in a queue or dead-letter queue before replay. A migration adds indexes on the two timestamps so the purge does not scan the very tables that grow.
 
 ## Dependency scanning
 
@@ -129,8 +150,8 @@ Four branches tell one story. Start here, then compare.
 | Unit tests | yes | yes | yes | yes, per module |
 | Testcontainers tests | Postgres, RabbitMQ, Mailpit | Postgres, RabbitMQ, Mailpit | Postgres, Mailpit (RabbitMQ with the profile) | per module + app |
 | JaCoCo coverage + placeholder threshold | yes | yes | yes | per module + aggregate |
-| Failure/retry demo (mail server down, delivered late) | - | - | - | yes (`FailureAndRetryTest`) |
-| Outbox housekeeping (retention of completed rows) | - | - | - | yes (`CompletedPublicationsCleanup`) |
+| Failure/retry demo (mail server down, delivered late) | yes (`FailureAndRetryTest`: batch rolls back, inbox keeps it exactly-once) | - | - | yes (`FailureAndRetryTest`: incomplete publications resubmitted) |
+| Outbox housekeeping (retention) | yes (outbox + inbox purge) | - | - | yes (`CompletedPublicationsCleanup`) |
 | OWASP dependency-check + Dependabot | yes | yes | yes | yes |
 | Spring Boot / Java / Gradle | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 |
 
