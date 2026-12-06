@@ -171,7 +171,7 @@ Four branches tell one story. Start here, then compare.
 | Testcontainers tests | Postgres, RabbitMQ, Mailpit | Postgres, RabbitMQ, Mailpit | Postgres, Mailpit (RabbitMQ with the profile) | per module + app |
 | JaCoCo coverage + placeholder threshold | yes | yes | yes | per module + aggregate |
 | Failure/retry demo (mail server down, delivered late) | yes (`FailureAndRetryTest`: batch rolls back, inbox keeps it exactly-once) | - | - | yes (`FailureAndRetryTest`: incomplete publications resubmitted) |
-| Observability (backlog gauges + alert example) | yes (`OutboxMetrics`) | - | - | - |
+| Observability (backlog gauges + alert example) | yes (`OutboxMetrics`) | - | - | yes (`OutboxMetrics`) |
 | Outbox housekeeping (retention) | yes (outbox + inbox purge) | - | - | yes (`CompletedPublicationsCleanup`) |
 | OWASP dependency-check + Dependabot | yes | yes | yes | yes |
 | Spring Boot / Java / Gradle | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 |
