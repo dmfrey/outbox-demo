@@ -107,6 +107,25 @@ Every delivered event leaves a *completed* row in `event_publication`. Left alon
 
 Pick a retention that matches how long you would want to answer "what happened to order X?"; 7 days is a placeholder.
 
+## Observability: is the outbox keeping up?
+
+A failing listener does not make requests fail - the order is accepted and the event simply waits. So the backlog has to be observed explicitly. `OutboxMetrics` (in `app`) publishes two gauges over Modulith's `event_publication` table, read at scrape time:
+
+| Metric | Meaning |
+|---|---|
+| `outbox.messages.pending` | incomplete publications (a listener has not succeeded yet); rises with load or failures, falls back |
+| `outbox.oldest.pending.age` (seconds) | how long the oldest has waited - **the one to alert on** |
+
+A healthy system keeps the age near zero; a dead mail server, a failing listener or a stuck relay makes it grow without bound. Look at it with `GET /actuator/metrics/outbox.oldest.pending.age`, or scrape it with Prometheus (add `micrometer-registry-prometheus` and expose `prometheus`), where it appears as `outbox_oldest_pending_age_seconds`:
+
+```yaml
+- alert: OutboxStuck
+  expr: outbox_oldest_pending_age_seconds > 60   # placeholder: longer than any retry blip
+  for: 5m
+```
+
+Alert on *age*, not on *count*: a large count during a traffic burst is normal, an old message never is. `OutboxMetricsTest` shows the gauges following the failure/retry scenario above: 2 stuck while the mail server is down, 0 after the retry.
+
 ## Dependency scanning
 
 - **OWASP dependency-check** (`./gradlew dependencyCheckAggregate`, all modules at once, report in `build/reports/dependency-check-report.html`) compares the resolved dependencies with the National Vulnerability Database and fails on CVSS 7.0 or above (a placeholder - choose your team's severity). Reviewed findings go in `config/dependency-check-suppressions.xml`, each with a reason, an owner and an expiry date. It is not part of `./gradlew build` because it downloads a large database; CI runs it weekly, on demand, and when a `build.gradle` changes (`.github/workflows/security.yml`). Add a free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) as the repository secret `NVD_API_KEY`; without it the workflow skips the scan with a notice (the plugin cannot run without a key).
@@ -146,6 +165,7 @@ The `app` tests below exercise the modules together:
 | `app` | `MessagingConfigurationTest` | the condition itself (`ApplicationContextRunner`, no containers) |
 | `app` | `RabbitModeTest`, `RabbitOrderFlowTest` | stage 2: the same flow with the broker also in the loop (`rabbitmq` profile) |
 | `app` | `FailureAndRetryTest` | the outbox's purpose: mail server down, nothing lost, delivered on retry |
+| `app` | `OutboxMetricsTest` | observability: backlog gauges grow while delivery fails, drain after retry |
 | `app` | `CompletedPublicationsCleanupTest` | housekeeping: completed rows deleted after the retention period |
 | `app` | `ExternalizationTest` | stage 2: events reach RabbitMQ |
 | `app` | `ExtractedNotificationTest` | stage 3, monolith side: notification handed off (needs the broker) |

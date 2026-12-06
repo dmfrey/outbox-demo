@@ -20,6 +20,14 @@ spring:
       # restart. Delivery is therefore at-least-once: listeners should be idempotent.
       republish-outstanding-events-on-restart: true
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # /actuator/metrics/outbox.oldest.pending.age shows the outbox backlog. To scrape with Prometheus add
+        # micrometer-registry-prometheus and expose `prometheus` here too.
+        include: health,metrics
+
 logging:
   level:
     com.example.outboxdemo: debug
