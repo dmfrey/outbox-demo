@@ -98,6 +98,15 @@ To see it by hand: run stage 1, stop the SMTP server (Mailpit), place an order, 
 
 The limit is the at-least-once guarantee: if a first attempt half-succeeded before failing, the retry can repeat it (a second email). That is why consumers should be idempotent - see the inbox in `main`.
 
+## Housekeeping: the outbox table grows
+
+Every delivered event leaves a *completed* row in `event_publication`. Left alone the table grows without bound, and the queries that look for incomplete rows get slower. Two ways to deal with it:
+
+- **Delete on a schedule** (what `app` does): `CompletedPublicationsCleanup` removes completed rows older than a retention period every night (`outbox.retention`, default `7d`; `outbox.cleanup-cron`). Keeping a week or so is useful for debugging ("was this event delivered?"). Incomplete rows are never touched - they are the work still to be done. `CompletedPublicationsCleanupTest` shows it.
+- **Choose a completion mode** instead: `spring.modulith.events.completion-mode` is `update` (the default: mark the row completed), `delete` (remove it as soon as it completes - smallest table, no history) or `archive` (move it to `event_publication_archive`, which then needs its own cleanup).
+
+Pick a retention that matches how long you would want to answer "what happened to order X?"; 7 days is a placeholder.
+
 ## Dependency scanning
 
 - **OWASP dependency-check** (`./gradlew dependencyCheckAggregate`, all modules at once, report in `build/reports/dependency-check-report.html`) compares the resolved dependencies with the National Vulnerability Database and fails on CVSS 7.0 or above (a placeholder - choose your team's severity). Reviewed findings go in `config/dependency-check-suppressions.xml`, each with a reason, an owner and an expiry date. It is not part of `./gradlew build` because it downloads a large database; CI runs it weekly, on demand, and when a `build.gradle` changes (`.github/workflows/security.yml`). Add a free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) as the repository secret `NVD_API_KEY`; without it the workflow skips the scan with a notice (the plugin cannot run without a key).
@@ -137,6 +146,7 @@ The `app` tests below exercise the modules together:
 | `app` | `MessagingConfigurationTest` | the condition itself (`ApplicationContextRunner`, no containers) |
 | `app` | `RabbitModeTest`, `RabbitOrderFlowTest` | stage 2: the same flow with the broker also in the loop (`rabbitmq` profile) |
 | `app` | `FailureAndRetryTest` | the outbox's purpose: mail server down, nothing lost, delivered on retry |
+| `app` | `CompletedPublicationsCleanupTest` | housekeeping: completed rows deleted after the retention period |
 | `app` | `ExternalizationTest` | stage 2: events reach RabbitMQ |
 | `app` | `ExtractedNotificationTest` | stage 3, monolith side: notification handed off (needs the broker) |
 | `notification-service` | `NotificationServiceTest` | the extracted module, on its own |
