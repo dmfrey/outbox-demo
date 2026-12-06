@@ -86,6 +86,18 @@ The steps, in order:
 
 Both the monolith and `notification-service` run with `spring.threads.virtual.enabled=true`: the work is mostly blocking I/O (JDBC, SMTP, RabbitMQ), which is what virtual threads are for. For a demo the effect is invisible, and real concurrency is still bounded by things like the database connection pool.
 
+## Failure and retry: what the outbox is for
+
+`FailureAndRetryTest` (in `app`) takes the mail server down while an order is placed:
+
+1. **The business flow is unaffected.** The order is confirmed and stock is reserved; email was never part of that transaction.
+2. **Nothing is lost.** The notification listener fails, and its two publications (order received, order confirmed) stay *incomplete* in `event_publication` (`completion_date IS NULL`).
+3. **The retry.** When the mail server is back, outstanding publications are resubmitted - in production by `spring.modulith.events.republish-outstanding-events-on-restart` at the next start (or `IncompleteEventPublications` on demand, which the test calls). The emails go out and the rows complete.
+
+To see it by hand: run stage 1, stop the SMTP server (Mailpit), place an order, look at `SELECT listener_id, completion_date FROM event_publication;`, start the SMTP server and restart the app.
+
+The limit is the at-least-once guarantee: if a first attempt half-succeeded before failing, the retry can repeat it (a second email). That is why consumers should be idempotent - see the inbox in `main`.
+
 ## Dependency scanning
 
 - **OWASP dependency-check** (`./gradlew dependencyCheckAggregate`, all modules at once, report in `build/reports/dependency-check-report.html`) compares the resolved dependencies with the National Vulnerability Database and fails on CVSS 7.0 or above (a placeholder - choose your team's severity). Reviewed findings go in `config/dependency-check-suppressions.xml`, each with a reason, an owner and an expiry date. It is not part of `./gradlew build` because it downloads a large database; CI runs it weekly, on demand, and when a `build.gradle` changes (`.github/workflows/security.yml`). Add a free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) as the repository secret `NVD_API_KEY`; without it the workflow skips the scan with a notice (the plugin cannot run without a key).
@@ -124,6 +136,7 @@ The `app` tests below exercise the modules together:
 | `app` | `InProcessModeTest` | stage 1: no `RabbitTemplate`, nothing that depends on one |
 | `app` | `MessagingConfigurationTest` | the condition itself (`ApplicationContextRunner`, no containers) |
 | `app` | `RabbitModeTest`, `RabbitOrderFlowTest` | stage 2: the same flow with the broker also in the loop (`rabbitmq` profile) |
+| `app` | `FailureAndRetryTest` | the outbox's purpose: mail server down, nothing lost, delivered on retry |
 | `app` | `ExternalizationTest` | stage 2: events reach RabbitMQ |
 | `app` | `ExtractedNotificationTest` | stage 3, monolith side: notification handed off (needs the broker) |
 | `notification-service` | `NotificationServiceTest` | the extracted module, on its own |
