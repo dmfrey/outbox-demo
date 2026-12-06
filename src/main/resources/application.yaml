@@ -22,6 +22,14 @@ spring:
     host: localhost
     port: 1025
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # /actuator/metrics/outbox.oldest.pending.age shows the outbox backlog. To scrape with Prometheus add
+        # micrometer-registry-prometheus and expose `prometheus` here too.
+        include: health,metrics
+
 outbox:
   relay:
     poll-interval: 1s

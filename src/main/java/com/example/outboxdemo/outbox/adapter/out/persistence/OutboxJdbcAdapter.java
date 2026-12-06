@@ -3,6 +3,8 @@ package com.example.outboxdemo.outbox.adapter.out.persistence;
 import com.example.outboxdemo.outbox.application.domain.model.OutboxMessage;
 import com.example.outboxdemo.outbox.application.port.out.DeleteProcessedMessagesPort;
 import com.example.outboxdemo.outbox.application.port.out.DeletePublishedOutboxMessagesPort;
+import com.example.outboxdemo.outbox.application.port.in.GetOutboxBacklogUseCase.OutboxBacklog;
+import com.example.outboxdemo.outbox.application.port.out.LoadOutboxBacklogPort;
 import com.example.outboxdemo.outbox.application.port.out.LoadPendingOutboxMessagesPort;
 import com.example.outboxdemo.outbox.application.port.out.MarkOutboxMessagesPublishedPort;
 import com.example.outboxdemo.outbox.application.port.out.SaveOutboxMessagePort;
@@ -10,6 +12,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -17,7 +20,7 @@ import java.util.UUID;
 
 @Repository
 class OutboxJdbcAdapter implements SaveOutboxMessagePort, LoadPendingOutboxMessagesPort, MarkOutboxMessagesPublishedPort,
-        DeletePublishedOutboxMessagesPort, DeleteProcessedMessagesPort {
+        DeletePublishedOutboxMessagesPort, DeleteProcessedMessagesPort, LoadOutboxBacklogPort {
 
     private final JdbcClient jdbc;
 
@@ -80,6 +83,21 @@ class OutboxJdbcAdapter implements SaveOutboxMessagePort, LoadPendingOutboxMessa
         return jdbc.sql( "DELETE FROM processed_message WHERE processed_at < :cutoff" )
                 .param( "cutoff", Timestamp.from( cutoff ) )
                 .update();
+    }
+
+    @Override
+    public OutboxBacklog loadBacklog() {
+        // Read-only and cheap: served by the partial index on unpublished rows. No FOR UPDATE - this must never
+        // interfere with the relay.
+        return jdbc.sql( """
+                SELECT count(*) AS pending,
+                       COALESCE( EXTRACT( EPOCH FROM now() - min( created_at ) ), 0 )::float8 AS oldest_seconds
+                FROM outbox_message
+                WHERE published_at IS NULL
+                """ )
+                .query( ( rs, i ) -> new OutboxBacklog( rs.getLong( "pending" ),
+                        Duration.ofMillis( (long) ( rs.getDouble( "oldest_seconds" ) * 1000 ) ) ) )
+                .single();
     }
 
 }

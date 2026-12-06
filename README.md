@@ -94,6 +94,7 @@ Tests mirror this: the default tests start only Postgres and Mailpit; `RabbitMod
 - `OutboxAtomicityTest` - order and outbox row commit/rollback together; recording outside a transaction is refused.
 - `OrderFlowTest` - end to end: order -> stock -> emails, in-stock and out-of-stock.
 - `InProcessDuplicateDeliveryTest` / `RabbitDuplicateDeliveryTest` - the same message delivered twice sends one email, on either transport.
+- `OutboxMetricsTest` - the backlog gauges follow the table: empty, pending with an aging oldest message, and published messages leaving.
 - `FailureAndRetryTest` - the mail server is down: the order is still accepted, the batch rolls back, nothing is lost or half-done, and everything is delivered exactly once when the server returns.
 
 ## Failure and retry
@@ -114,6 +115,25 @@ Two rules the code enforces or follows:
 
 - **Unpublished outbox rows are never deleted** - they are work still to be done (`published_at IS NOT NULL` in the query; tested).
 - **The inbox must outlive the outbox.** A duplicate can only occur while the message can still be sent - an unpublished row, or a copy in the broker. Delete the inbox record sooner than that and a late duplicate is processed again, defeating the inbox. So `PurgeOutboxHistoryService` refuses an inbox retention shorter than the outbox retention; in practice add the longest time a message may sit in a queue or dead-letter queue before replay. A migration adds indexes on the two timestamps so the purge does not scan the very tables that grow.
+
+## Observability: is the outbox keeping up?
+
+The failure mode of an outbox is silent. If the relay stops (a bug, a stuck transaction, a broker that never confirms), requests keep succeeding and nothing errors - events just stop leaving. So the backlog is exposed as two metrics (`OutboxMetrics`, an input adapter calling `GetOutboxBacklogUseCase`; read at scrape time from the partial index of unpublished rows, with no extra thread):
+
+| Metric | Meaning |
+|---|---|
+| `outbox.messages.pending` | rows recorded but not yet published; rises with load, falls back |
+| `outbox.oldest.pending.age` (seconds) | how long the oldest has waited - **the one to alert on** |
+
+A healthy relay keeps the age near the poll interval (1 s here); a stuck one makes it grow without bound. Look at it with `GET /actuator/metrics/outbox.oldest.pending.age`, or scrape it with Prometheus (add `micrometer-registry-prometheus` and expose `prometheus`), where it appears as `outbox_oldest_pending_age_seconds` and an alert is one line:
+
+```yaml
+- alert: OutboxStuck
+  expr: outbox_oldest_pending_age_seconds > 60   # placeholder: a few poll intervals, more than any retry blip
+  for: 5m
+```
+
+Alert on *age*, not on *count*: a large count during a traffic burst is normal, an old message never is. `OutboxMetricsTest` shows the gauges following the table.
 
 ## Dependency scanning
 
@@ -151,6 +171,7 @@ Four branches tell one story. Start here, then compare.
 | Testcontainers tests | Postgres, RabbitMQ, Mailpit | Postgres, RabbitMQ, Mailpit | Postgres, Mailpit (RabbitMQ with the profile) | per module + app |
 | JaCoCo coverage + placeholder threshold | yes | yes | yes | per module + aggregate |
 | Failure/retry demo (mail server down, delivered late) | yes (`FailureAndRetryTest`: batch rolls back, inbox keeps it exactly-once) | - | - | yes (`FailureAndRetryTest`: incomplete publications resubmitted) |
+| Observability (backlog gauges + alert example) | yes (`OutboxMetrics`) | - | - | - |
 | Outbox housekeeping (retention) | yes (outbox + inbox purge) | - | - | yes (`CompletedPublicationsCleanup`) |
 | OWASP dependency-check + Dependabot | yes | yes | yes | yes |
 | Spring Boot / Java / Gradle | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 |
