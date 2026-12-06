@@ -1,5 +1,7 @@
 package com.example.outboxdemo;
 
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -28,6 +30,16 @@ public class TestcontainersConfiguration {
         return registry -> {
             registry.add( "spring.mail.host", mailpit::getHost );
             registry.add( "spring.mail.port", () -> mailpit.getMappedPort( 1025 ) );
+        };
+    }
+
+    /** The containers get random ports; print where they are so a person running `bootTestRun` can look inside. */
+    @Bean
+    ApplicationRunner containerInfo( PostgreSQLContainer postgres, GenericContainer<?> mailpit ) {
+        var log = LoggerFactory.getLogger( TestcontainersConfiguration.class );
+        return args -> {
+            log.info( "Mailpit (fake SMTP) web UI: http://{}:{}", mailpit.getHost(), mailpit.getMappedPort( 8025 ) );
+            log.info( "Postgres: {}  user={} password={}", postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword() );
         };
     }
 

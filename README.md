@@ -33,6 +33,60 @@ Producer side: write the event to an `outbox_message` row **in the same transact
 Relay: a poller forwards unpublished rows to the broker (**at-least-once**).
 Consumer side: record each message id in `processed_message` **in the same transaction** as the work (**idempotent consumer**).
 
+## Before you start
+
+- **Java 25** (the Gradle toolchain downloads it if you only have another JDK).
+- **Docker or Podman**, for Testcontainers (zero-setup run, tests) or for `compose.yaml` (persistent run).
+- Free local ports: `8080` (app), and for the persistent run `5432` (Postgres), `1025`/`8025` (Mailpit), `5672`/`15672` (RabbitMQ).
+- `curl` and any SQL client (or `psql`) to poke at it.
+
+## Try it (about five minutes)
+
+Start the app and its throwaway containers (in-process transport, no RabbitMQ):
+
+```bash
+./gradlew bootTestRun
+```
+
+The log prints where the containers are (the ports are random), for example:
+
+```
+Mailpit (fake SMTP) web UI: http://localhost:49213
+Postgres: jdbc:postgresql://localhost:49212/test  user=test password=test
+```
+
+**1. Place an order** for something in stock (seed data: `BOOK-1` x10, `MUG-1` x5, `LAPTOP-1` x0):
+
+```bash
+curl -s -i -X POST localhost:8080/orders -H 'Content-Type: application/json' \
+  -d '{"customerEmail":"you@example.com","lines":[{"sku":"BOOK-1","quantity":2}]}'
+```
+
+You should see `202 Accepted`, a `Location: /orders/<id>` header and a body with `"status":"PLACED"`. The request returned *before* stock was reserved or any email was sent - that happens afterwards, through the outbox.
+
+**2. Watch it complete.** `curl -s localhost:8080/orders/<id>` shows `"status":"CONFIRMED"` a second or so later (the relay polls every second).
+
+**3. Look at the emails.** Open the Mailpit URL from the log: two messages to `you@example.com`, *"We received your order ..."* and *"Your order ... is confirmed"*.
+
+**4. Look at the outbox and the inbox.** Connect to Postgres with the URL, user and password from the log:
+
+```sql
+SELECT event_type, created_at, published_at FROM outbox_message ORDER BY created_at;
+SELECT consumer, message_id FROM processed_message;
+SELECT sku, available FROM stock;
+```
+
+You should see two outbox rows - `order.placed` and `inventory.stock-reserved` - both with a `published_at` (the relay marked them after delivery); four inbox rows (`inventory.order-placed`, `order.stock-results`, and `notification.order-events` twice - once per message it handled); and `BOOK-1` at `8`. **Each outbox row was written in the same transaction as the change that caused it** (the order, then the reservation) - that is the pattern. The inbox rows are what make a repeat delivery harmless.
+
+**5. Try the other outcome.** Order 99 mugs (`"sku":"MUG-1","quantity":99`): the order ends up `REJECTED`, stock is untouched, and the email is *"... is backordered"*.
+
+Everything vanishes when you stop the app. For a setup that survives restarts, use the persistent run:
+
+```bash
+docker compose up -d                                   # or: podman compose up -d
+SPRING_PROFILES_ACTIVE=local ./gradlew bootRun         # Mailpit UI: http://localhost:8025
+```
+
 ## Where to look
 
 | Concept | File |
@@ -134,6 +188,27 @@ A healthy relay keeps the age near the poll interval (1 s here); a stuck one mak
 ```
 
 Alert on *age*, not on *count*: a large count during a traffic burst is normal, an old message never is. `OutboxMetricsTest` shows the gauges following the table.
+
+## Break it: four exercises
+
+The fastest way to understand a guarantee is to remove it. Use the persistent run above and **predict the result before you try it.** (Place an order first, as in "Try it", so there is something to look at; the SQL is in step 4.)
+
+**1. Remove the transaction.** In `PlaceOrderService`, delete `@Transactional` from `execute` and restart. Place an order.
+*Expected:* the request fails with an error (HTTP 500): `RecordOutboxMessageService` is `Propagation.MANDATORY` and now finds no transaction to join, so it refuses to run. But the order row was already saved on its own - it is in the `orders` table with status `PLACED`, there is no `outbox_message` row, and it will never progress. That is the dual-write problem, caught loudly instead of silently by `MANDATORY` (and it is what `OutboxAtomicityTest` checks). Put the annotation back.
+
+**2. The mail server dies.** `docker compose stop mailpit`, place an order, run the step 4 queries.
+*Expected:* the order stays `PLACED`, the outbox rows are unpublished, `processed_message` has no new rows and stock is unchanged. The relay runs the consumers inside its own transaction, so one failing consumer undoes the whole batch, and it retries every second (see the warnings in the log). Now `docker compose start mailpit` - no restart needed: the next poll delivers everything, once. (`FailureAndRetryTest` automates this.)
+
+**3. Replay a delivered message.** Simulate "the relay crashed after the broker confirmed but before it marked the row published":
+
+```sql
+UPDATE outbox_message SET published_at = NULL WHERE event_type = 'order.placed';
+```
+
+*Expected:* within a second the relay sends that same message again (same id) and marks it published. Nothing else changes: still two emails, stock unchanged, the same inbox rows - each consumer finds the message id in `processed_message` and skips it.
+
+**4. Break the inbox.** Repeat exercise 3 after `DELETE FROM processed_message;`.
+*Expected:* now the replay is *not* recognised: the customer gets a second *"We received your order"* email and the stock is reserved a second time (`BOOK-1` drops again). This is what happens if inbox records are deleted before a duplicate can still arrive, and why housekeeping refuses an inbox retention shorter than the outbox retention (`PurgeOutboxHistoryServiceTest`).
 
 ## Dependency scanning
 
