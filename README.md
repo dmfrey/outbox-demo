@@ -21,6 +21,59 @@ notification-service/   a second Spring Boot app: the notification module + a Ra
 
 No module depends on another module. Each depends only on `events`.
 
+## Before you start
+
+- **Java 25** (the Gradle toolchain downloads it if you only have another JDK).
+- **Docker or Podman**, for Testcontainers (zero-setup run, tests) or for `compose.yaml` (persistent run).
+- Free local ports: `8080` (app), and for the persistent run `5432` (Postgres), `1025`/`8025` (Mailpit), `5672`/`15672` (RabbitMQ).
+- `curl` and any SQL client (or `psql`) to poke at it.
+
+## Try it (stage 1, about five minutes)
+
+Start the app and its throwaway containers:
+
+```bash
+./gradlew :app:bootTestRun
+```
+
+The log prints where the containers are (the ports are random), for example:
+
+```
+Mailpit (fake SMTP) web UI: http://localhost:49213
+Postgres: jdbc:postgresql://localhost:49212/test  user=test password=test
+```
+
+**1. Place an order** for something in stock (seed data: `BOOK-1` x10, `MUG-1` x5, `LAPTOP-1` x0):
+
+```bash
+curl -s -i -X POST localhost:8080/orders -H 'Content-Type: application/json' \
+  -d '{"customerEmail":"you@example.com","lines":[{"sku":"BOOK-1","quantity":2}]}'
+```
+
+You should see `202 Accepted`, a `Location: /orders/<id>` header and a body with `"status":"PLACED"`. The request returned *before* stock was reserved or any email was sent - that happens afterwards, through the events.
+
+**2. Watch it complete.** `curl -s localhost:8080/orders/<id>` now shows `"status":"CONFIRMED"` (a second or so later).
+
+**3. Look at the emails.** Open the Mailpit URL from the log: two messages to `you@example.com`, *"We received your order ..."* and *"Your order ... is confirmed"*.
+
+**4. Look at the outbox.** Connect to Postgres with the URL, user and password from the log and run:
+
+```sql
+SELECT listener_id, event_type, completion_date FROM event_publication ORDER BY publication_date;
+SELECT sku, available FROM stock;
+```
+
+You should see four rows in `event_publication`, all with a `completion_date`: `OrderPlaced` was delivered to the inventory and notification listeners, `StockReserved` to the order and notification listeners. `BOOK-1` shows `8`. **Every one of those rows was written in the same transaction as the order** - that is the whole pattern; the rows are the outbox, and `completion_date` is what the framework fills in once a listener succeeded.
+
+**5. Try the other outcome.** Order 99 mugs (`"sku":"MUG-1","quantity":99`): the order ends up `REJECTED`, stock is untouched, and the email is *"... is backordered"*.
+
+Everything vanishes when you stop the app (the containers are throwaway). For a setup that survives restarts - needed for the exercises below - use the persistent run:
+
+```bash
+docker compose up -d                                   # or: podman compose up -d
+SPRING_PROFILES_ACTIVE=local ./gradlew :app:bootRun    # Mailpit UI: http://localhost:8025
+```
+
 ## The graduation path
 
 This branch is meant to be walked in order. Each stage adds one thing and changes one setting; the business code never changes.
@@ -126,6 +179,19 @@ A healthy system keeps the age near zero; a dead mail server, a failing listener
 
 Alert on *age*, not on *count*: a large count during a traffic burst is normal, an old message never is. `OutboxMetricsTest` shows the gauges following the failure/retry scenario above: 2 stuck while the mail server is down, 0 after the retry.
 
+## Break it: three exercises
+
+The fastest way to understand a guarantee is to remove it. Use the persistent run (`docker compose up -d`, `SPRING_PROFILES_ACTIVE=local ./gradlew :app:bootRun`). **Predict the result before you try it.**
+
+**1. The mail server dies.** Stop Mailpit (`docker compose stop mailpit`), place an order, then run the `event_publication` query from "Try it".
+*Expected:* the order still becomes `CONFIRMED` and stock is reserved - email is not part of the order. Two rows (the notification deliveries) have no `completion_date`, and the log shows the failed SMTP attempts. Now `docker compose start mailpit` and **restart the app**: the incomplete rows are redelivered, both emails arrive and the rows complete. (`FailureAndRetryTest` automates this.)
+
+**2. Take away the retry.** Set `spring.modulith.events.republish-outstanding-events-on-restart` to `false` (command line: `./gradlew :app:bootRun --args='--spring.modulith.events.republish-outstanding-events-on-restart=false'`) and repeat exercise 1.
+*Expected:* after the restart the two rows stay incomplete forever and no email ever arrives. The registry *remembers* what was not delivered; this setting (or calling `IncompleteEventPublications` yourself) is what acts on it. Recording without retrying is not a guarantee.
+
+**3. Extract without the broker.** Stop the app and restart it with the extraction switch but without RabbitMQ: `./gradlew :app:bootRun --args='--notification.in-process.enabled=false'`, then place an order.
+*Expected:* the order is confirmed but **no email is ever sent** - the monolith stopped sending them, and nothing carries the events to a `notification-service`. This is why stage 3 requires stage 2. Now do it properly (`docker compose --profile rabbitmq up -d`, then `SPRING_PROFILES_ACTIVE=local,rabbitmq ./gradlew :app:bootRun --args='--notification.in-process.enabled=false'` and `./gradlew :notification-service:bootRun` in another terminal): the email comes from the other process.
+
 ## Dependency scanning
 
 - **OWASP dependency-check** (`./gradlew dependencyCheckAggregate`, all modules at once, report in `build/reports/dependency-check-report.html`) compares the resolved dependencies with the National Vulnerability Database and fails on CVSS 7.0 or above (a placeholder - choose your team's severity). Reviewed findings go in `config/dependency-check-suppressions.xml`, each with a reason, an owner and an expiry date. It is not part of `./gradlew build` because it downloads a large database; CI runs it weekly, on demand, and when a `build.gradle` changes (`.github/workflows/security.yml`). Add a free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) as the repository secret `NVD_API_KEY`; without it the workflow skips the scan with a notice (the plugin cannot run without a key).
@@ -135,7 +201,7 @@ Alert on *age*, not on *count*: a large count during a traffic burst is normal, 
 
 ```bash
 ./gradlew build                       # all modules, all tests (needs Docker or Podman for Testcontainers)
-./gradlew :app:bootTestRun            # stage 1 against throwaway containers (Postgres, Mailpit)
+./gradlew :app:bootTestRun            # stage 1 against throwaway containers (Postgres, Mailpit); see "Try it"
 ./gradlew :app:bootTestRun --args='--spring.profiles.active=rabbitmq'   # stage 2: + RabbitMQ
 ./gradlew :events:publishToMavenLocal # the shared library, to ~/.m2
 ```

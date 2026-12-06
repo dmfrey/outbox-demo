@@ -1,0 +1,25 @@
+# Backing services for running the app by hand with the `local` profile (data survives restarts, which the
+# "break it" exercises in the README need). `docker compose up -d` or `podman compose up -d`.
+# For stage 2 and 3 of the graduation path also start RabbitMQ: `docker compose --profile rabbitmq up -d`.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: outbox
+      POSTGRES_USER: outbox
+      POSTGRES_PASSWORD: outbox
+    ports:
+      - "5432:5432"
+
+  mailpit:                       # a fake SMTP server with a web UI: http://localhost:8025
+    image: axllent/mailpit:v1.21
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  rabbitmq:                      # management UI: http://localhost:15672 (guest / guest)
+    image: rabbitmq:4-management
+    profiles: [ "rabbitmq" ]
+    ports:
+      - "5672:5672"
+      - "15672:15672"

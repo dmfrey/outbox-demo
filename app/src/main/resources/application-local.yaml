@@ -1,0 +1,7 @@
+# `local` profile: the app against the services in compose.yaml (see the README). Mail and RabbitMQ already
+# default to localhost in application.yaml / Spring Boot; only the database needs pointing at.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/outbox
+    username: outbox
+    password: outbox
