@@ -55,6 +55,14 @@ How it works - purely conditionals, nothing probes a broker:
 
 Tests mirror this: `InProcessModeTest` and the other tests start only Postgres and Mailpit; `RabbitModeTest`, `RabbitOrderFlowTest` (the same scenarios as `OrderFlowTest`, now with the broker) and `ExternalizationTest` activate the `rabbitmq` profile, which also starts a RabbitMQ container (`RabbitContainerConfiguration`). `EventsRabbitAutoConfigurationTest` checks the condition itself with no containers.
 
+## Running an outbox: the operational lessons
+
+This branch focuses on how the pattern works. Three lessons about *running* one are taught on other branches, so they are not repeated here:
+
+- **Failure and retry** - the mail server is down, nothing is lost, delivery happens on retry: [`modulith-gradle-modules`](../../tree/modulith-gradle-modules#failure-and-retry-what-the-outbox-is-for) (Modulith's registry) and [`main`](../../tree/main#failure-and-retry) (hand-rolled relay and inbox).
+- **Housekeeping** - the outbox table grows, so completed rows need a retention period: [`modulith-gradle-modules`](../../tree/modulith-gradle-modules#housekeeping-the-outbox-table-grows) and [`main`](../../tree/main#housekeeping-both-tables-grow).
+- **Observability** - alert on the age of the oldest pending message, not on the count: [`modulith-gradle-modules`](../../tree/modulith-gradle-modules#observability-is-the-outbox-keeping-up) and [`main`](../../tree/main#observability-is-the-outbox-keeping-up).
+
 ## Tests (each one is a lesson)
 
 **Unit tests** (milliseconds, no Spring context, no containers): `OrderManagementTest`, `StockResultListenerTest`, `InventoryListenerTest`, `OrderEmailListenerTest` and `ExternalizedEventsTest` (pins each event's exchange and routing key). Repositories and the event bus are replaced by tiny fakes.
