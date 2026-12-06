@@ -117,7 +117,7 @@ Four branches tell one story. Start here, then compare.
 | `main` (this one) | The outbox built by hand: `outbox_message` table, `Propagation.MANDATORY` writer, a polling relay with `SKIP LOCKED` and publisher confirms, an inbox table for idempotent consumers, and hexagonal (ports & adapters) modules. RabbitMQ is optional: in-process by default, RabbitMQ with the `rabbitmq` profile. |
 | [`modulith`](../../tree/modulith) | The same scenario on Spring Modulith: the event publication registry replaces the outbox and relay, `@ApplicationModuleListener` replaces the listeners and inbox, `@Externalized` forwards events to RabbitMQ, and module boundaries are verified by a test. Plain packages instead of ports & adapters. |
 | [`modulith-optional-rabbitmq`](../../tree/modulith-optional-rabbitmq) | `modulith` with RabbitMQ made optional: events are delivered in-process by default, and externalized to RabbitMQ only when a `RabbitTemplate` bean exists (`rabbitmq` profile). Compare: [`modulith...modulith-optional-rabbitmq`](../../compare/modulith...modulith-optional-rabbitmq). |
-| [`modulith-gradle-modules`](../../tree/modulith-gradle-modules) | `modulith` split into Gradle sub-modules with a dependency-free, publishable `events` library, each module modelling the data the way it needs, and `notification` extracted into its own service (`notification-service`) to show "start with a monolith, break something out". RabbitMQ is optional here too, so the branch walks the whole [graduation path](#the-graduation-path). Compare: [`modulith...modulith-gradle-modules`](../../compare/modulith...modulith-gradle-modules). |
+| [`modulith-gradle-modules`](../../tree/modulith-gradle-modules) | `modulith` split into Gradle sub-modules with a dependency-free, publishable `events` library, each module modelling the data the way it needs, and `notification` extracted into its own service (`notification-service`) to show "start with a monolith, break something out". RabbitMQ is optional here too, so the branch walks the whole [graduation path](#the-graduation-path), and it also carries two operational lessons: [failure and retry](../../tree/modulith-gradle-modules#failure-and-retry-what-the-outbox-is-for) and [housekeeping](../../tree/modulith-gradle-modules#housekeeping-the-outbox-table-grows). Compare: [`modulith...modulith-gradle-modules`](../../compare/modulith...modulith-gradle-modules). |
 
 ### What each branch has
 
@@ -129,6 +129,8 @@ Four branches tell one story. Start here, then compare.
 | Unit tests | yes | yes | yes | yes, per module |
 | Testcontainers tests | Postgres, RabbitMQ, Mailpit | Postgres, RabbitMQ, Mailpit | Postgres, Mailpit (RabbitMQ with the profile) | per module + app |
 | JaCoCo coverage + placeholder threshold | yes | yes | yes | per module + aggregate |
+| Failure/retry demo (mail server down, delivered late) | - | - | - | yes (`FailureAndRetryTest`) |
+| Outbox housekeeping (retention of completed rows) | - | - | - | yes (`CompletedPublicationsCleanup`) |
 | OWASP dependency-check + Dependabot | yes | yes | yes | yes |
 | Spring Boot / Java / Gradle | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 | 4.2.0 / 25 / 9.9.3 |
 
@@ -143,6 +145,11 @@ If you want the realm of possibilities rather than a comparison, `modulith-gradl
 | **3. Separate apps with specific functionality** | `notification-service` consumes from the broker; the monolith stops sending emails itself. | start `notification-service`, set `notification.in-process.enabled=false` in the monolith | stage 2 (the broker is how the service gets its events) |
 
 Stage 3 requires stage 2. Details, and how "optional" works, are in the [branch README](../../tree/modulith-gradle-modules#the-graduation-path). The other branches fill in the "why" behind each stage: `main` builds the outbox by hand, `modulith` replaces it with the framework, and `modulith-optional-rabbitmq` is the small focused version of stage 2.
+
+Two lessons on that branch apply to *running* an outbox, whatever the stage:
+
+- **[Failure and retry](../../tree/modulith-gradle-modules#failure-and-retry-what-the-outbox-is-for)** (`FailureAndRetryTest`): take the mail server down while an order is placed. The order still completes, the notification publications stay incomplete in `event_publication`, and they are delivered when the server is back. This is what the outbox is for - and the at-least-once caveat (a retry can repeat a half-finished delivery) is why consumers should be idempotent.
+- **[Housekeeping](../../tree/modulith-gradle-modules#housekeeping-the-outbox-table-grows)** (`CompletedPublicationsCleanupTest`): every delivered event leaves a completed row, so the table grows forever unless you delete it after a retention period (a scheduled cleanup) or choose `spring.modulith.events.completion-mode` (`delete` / `archive`).
 
 **Suggested way to learn it:** read this branch first (every moving part is visible), then compare against the framework version: [`main...modulith`](../../compare/main...modulith). After that, `modulith-optional-rabbitmq` shows how little changes when the broker becomes optional, and `modulith-gradle-modules` shows the next step when a module outgrows the monolith.
 
