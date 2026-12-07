@@ -118,7 +118,7 @@ SPRING_PROFILES_ACTIVE=local ./gradlew bootRun         # Mailpit UI: http://loca
 |---|---|
 | Atomic write (`Propagation.MANDATORY`) | `outbox/.../RecordOutboxMessageService` |
 | Business use case that uses it | `order/.../PlaceOrderService` |
-| Relay (`SKIP LOCKED`, publisher confirms) | `outbox/.../OutboxRelay`, `OutboxJdbcAdapter`, `RabbitOutboxPublisherAdapter` (or `SpringEventOutboxPublisherAdapter` in-process) |
+| Relay (`SKIP LOCKED`, publisher confirms) | `outbox/.../OutboxRelayScheduler` (timer) -> `RelayOutboxMessagesService` (use case), `OutboxJdbcAdapter`, `RabbitOutboxPublisherAdapter` (or `SpringEventOutboxPublisherAdapter` in-process) |
 | Idempotent consumer | `outbox/inbox/InboxGuard` + the `*Handler` classes (fed by the `*Listener` / `*EventListener` adapters) |
 | Retries / dead letters | `application.yaml`, `OutboxMessagingConfiguration` |
 
@@ -156,7 +156,9 @@ Tests mirror this: the default tests start only Postgres and Mailpit; `RabbitMod
 
 - `OrderTest`, `PlaceOrderServiceTest` - the domain and the use case: save first, then record the outbox row; a failing outbox write propagates (so the transaction rolls back).
 - `RecordOutboxMessageServiceTest` - payload becomes JSON; the writer is `Propagation.MANDATORY`.
-- `OutboxRelayTest` - publishes then marks published in one transaction; a broker failure marks nothing and rolls back.
+- `RelayOutboxMessagesServiceTest` - the relay use case: publishes then marks published in one transaction; a broker failure marks nothing, rolls back and propagates.
+- `OutboxRelaySchedulerTest` - the timer adapter: passes the batch size on and never lets a failure stop the schedule.
+- `ArchitectureTest` - the architecture itself, see [Architecture rules](#architecture-rules-archunit).
 - `PurgeOutboxHistoryServiceTest` - housekeeping: each table is purged after its own retention, and an inbox shorter than the outbox is refused.
 - `ReserveStockServiceTest`, `SendOrderEmailServiceTest` - one outcome event per result; one subject per email kind.
 
@@ -214,7 +216,7 @@ A healthy relay keeps the age near the poll interval (1 s here); a stuck one mak
 
 Alert on *age*, not on *count*: a large count during a traffic burst is normal, an old message never is. `OutboxMetricsTest` shows the gauges following the table.
 
-## Break it: four exercises
+## Break it: five exercises
 
 The fastest way to understand a guarantee is to remove it. Use the persistent run above and **predict the result before you try it.** (Place an order first, as in "Try it", so there is something to look at; the SQL is in step 4.)
 
@@ -234,6 +236,28 @@ UPDATE outbox_message SET published_at = NULL WHERE event_type = 'order.placed';
 
 **4. Break the inbox.** Repeat exercise 3 after `DELETE FROM processed_message;`.
 *Expected:* now the replay is *not* recognised: the customer gets a second *"We received your order"* email and the stock is reserved a second time (`BOOK-1` drops again). This is what happens if inbox records are deleted before a duplicate can still arrive, and why housekeeping refuses an inbox retention shorter than the outbox retention (`PurgeOutboxHistoryServiceTest`).
+
+**5. Break the architecture.** Add a field `private org.springframework.jdbc.core.simple.JdbcClient jdbc;` to `PlaceOrderService` (a domain service) and run `./gradlew test --tests '*ArchitectureTest'`.
+*Expected:* the build fails in about a second, without starting Spring or any container. ArchUnit's message names the rule ("domain does not touch ... JDBC") and the exact class and member that violate it. Remove the field again. This is the point of the exercise: a convention that fails the build does not need a reviewer to remember it.
+
+## Architecture rules (ArchUnit)
+
+The conventions of the hexagonal layout are enforced by `ArchitectureTest`, so they cannot quietly rot. It needs no Spring context or containers - ArchUnit reads the compiled classes - and runs in about a second.
+
+| Rule | What it protects |
+|---|---|
+| `onionArchitecture()`: models <- ports and services <- adapters, adapters unaware of each other | dependencies point inward; transports are swappable (the in-process and RabbitMQ adapters never touch) |
+| Domain models depend only on `java..` | the model stays plain records |
+| Domain does not touch web, JDBC, AMQP, mail, scheduling or `adapter..` | the core knows no technology |
+| `port.in` = `*UseCase` interfaces, `port.out` = `*Port` interfaces, services `@Service`, `*Service`, implement a use case | the naming and shape conventions |
+| Input adapters call only use cases (no `port.out`, no services, no output adapters) | input adapters stay thin |
+| Output adapters never call use cases or services | they implement ports; they do not call back in |
+| Features do not depend on each other; they reach the outbox only through its input ports, the inbox, the relayed-message event and its queue configuration; the outbox knows none of them; no cycles | features stay independent and communicate through events |
+| No field injection | constructor injection only |
+
+ArchUnit has `layeredArchitecture()` and `onionArchitecture()` but no dedicated *hexagonal* rule. The onion rule expresses the same inward dependency idea, with the ports placed in the same ring as the use-case services; the distinction that is specific to hexagonal - *input* adapters see only input ports, *output* adapters implement output ports - is added by the custom rules above. (Alternative: jMolecules' `@PrimaryPort` / `@SecondaryPort` annotations with its ArchUnit rules; it adds a second vocabulary, so this project sticks to plain ArchUnit.)
+
+**What it found when it was introduced.** The relay used to be one class in `domain.service` holding a `@Scheduled` timer, a `@Value` setting and error logging - an input adapter living in the domain. It is now `OutboxRelayScheduler` (the timer, in `adapter/in/scheduling`) calling `RelayOutboxMessagesUseCase`, implemented by `RelayOutboxMessagesService`. Likewise the output port `LoadOutboxBacklogPort` returned a type nested inside an *input* port; the type, `OutboxBacklog`, is now a domain model both ports share. Two deliberate exceptions remain, written into the rule: domain services may use Spring's `@Service` and transaction API (a use case is a transaction boundary) and Jackson (the outbox payload is JSON).
 
 ## Dependency scanning
 
@@ -291,6 +315,7 @@ Four branches tell one story. Start here, then compare.
 | Testcontainers tests | Postgres, RabbitMQ, Mailpit | Postgres, RabbitMQ, Mailpit | Postgres, Mailpit (RabbitMQ with the profile) | per module + app |
 | JaCoCo coverage + placeholder threshold | yes | yes | yes | per module + aggregate |
 | Failure/retry demo (mail server down, delivered late) | yes (`FailureAndRetryTest`: batch rolls back, inbox keeps it exactly-once) | - | - | yes (`FailureAndRetryTest`: incomplete publications resubmitted) |
+| Architecture rules (ArchUnit) | yes (`ArchitectureTest`) | - | - | planned |
 | Observability (backlog gauges + alert example) | yes (`OutboxMetrics`) | - | - | yes (`OutboxMetrics`) |
 | Outbox housekeeping (retention) | yes (outbox + inbox purge) | - | - | yes (`CompletedPublicationsCleanup`) |
 | OWASP dependency-check + Dependabot | yes | yes | yes | yes |
@@ -318,5 +343,5 @@ Two lessons on that branch apply to *running* an outbox, whatever the stage:
 | Concept | Here (`main`) | In `modulith` |
 |---|---|---|
 | Atomic write of state + event | `PlaceOrderService` -> `RecordOutboxMessageService` | `OrderManagement.place` + `publishEvent` |
-| Getting the event to the broker | `OutboxRelay` | `@Externalized` + the registry |
+| Getting the event to the broker | `OutboxRelayScheduler` + `RelayOutboxMessagesService` | `@Externalized` + the registry |
 | Idempotent consumers | `InboxGuard` | at-least-once; listeners must be idempotent |

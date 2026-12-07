@@ -1,6 +1,6 @@
 package com.example.outboxdemo.outbox.application.port.in;
 
-import java.time.Duration;
+import com.example.outboxdemo.outbox.application.domain.model.OutboxBacklog;
 
 /**
  * "How far behind is the outbox?" - the one question an operator needs answered. A relay that has silently
@@ -9,12 +9,5 @@ import java.time.Duration;
 public interface GetOutboxBacklogUseCase {
 
     OutboxBacklog execute();
-
-    /**
-     * @param pending      messages recorded but not yet published
-     * @param oldestPending how long the oldest of them has been waiting ({@link Duration#ZERO} when there are none)
-     */
-    record OutboxBacklog( long pending, Duration oldestPending ) {
-    }
 
 }

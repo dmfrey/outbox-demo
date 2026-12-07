@@ -37,6 +37,8 @@ dependencies {
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testImplementation 'org.testcontainers:testcontainers-rabbitmq'
 	testImplementation 'org.awaitility:awaitility'
+	// Architecture rules as tests. Not managed by the Spring Boot BOM, so the version is pinned here.
+	testImplementation 'com.tngtech.archunit:archunit:1.5.1'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

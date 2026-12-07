@@ -3,7 +3,7 @@ package com.example.outboxdemo.outbox.adapter.out.persistence;
 import com.example.outboxdemo.outbox.application.domain.model.OutboxMessage;
 import com.example.outboxdemo.outbox.application.port.out.DeleteProcessedMessagesPort;
 import com.example.outboxdemo.outbox.application.port.out.DeletePublishedOutboxMessagesPort;
-import com.example.outboxdemo.outbox.application.port.in.GetOutboxBacklogUseCase.OutboxBacklog;
+import com.example.outboxdemo.outbox.application.domain.model.OutboxBacklog;
 import com.example.outboxdemo.outbox.application.port.out.LoadOutboxBacklogPort;
 import com.example.outboxdemo.outbox.application.port.out.LoadPendingOutboxMessagesPort;
 import com.example.outboxdemo.outbox.application.port.out.MarkOutboxMessagesPublishedPort;
