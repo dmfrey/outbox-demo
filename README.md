@@ -57,11 +57,12 @@ Tests mirror this: `InProcessModeTest` and the other tests start only Postgres a
 
 ## Running an outbox: the operational lessons
 
-This branch focuses on how the pattern works. Three lessons about *running* one are taught on other branches, so they are not repeated here:
+This branch focuses on how the pattern works. Further lessons about *running* and structuring one are taught on other branches, so they are not repeated here:
 
 - **Failure and retry** - the mail server is down, nothing is lost, delivery happens on retry: [`modulith-gradle-modules`](../../tree/modulith-gradle-modules#failure-and-retry-what-the-outbox-is-for) (Modulith's registry) and [`main`](../../tree/main#failure-and-retry) (hand-rolled relay and inbox).
 - **Housekeeping** - the outbox table grows, so completed rows need a retention period: [`modulith-gradle-modules`](../../tree/modulith-gradle-modules#housekeeping-the-outbox-table-grows) and [`main`](../../tree/main#housekeeping-both-tables-grow).
 - **Observability** - alert on the age of the oldest pending message, not on the count: [`modulith-gradle-modules`](../../tree/modulith-gradle-modules#observability-is-the-outbox-keeping-up) and [`main`](../../tree/main#observability-is-the-outbox-keeping-up).
+- **Architecture rules** - the layout enforced by tests (ArchUnit): [`main`](../../tree/main#architecture-rules-archunit) (hexagonal ports and adapters) and [`modulith-gradle-modules`](../../tree/modulith-gradle-modules#architecture-rules-archunit) (module boundaries; Spring Modulith's own `ModularityTests` here already covers the module graph).
 
 ## Tests (each one is a lesson)
 
