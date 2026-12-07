@@ -235,7 +235,7 @@ A healthy system keeps the age near zero; a dead mail server, a failing listener
 
 Alert on *age*, not on *count*: a large count during a traffic burst is normal, an old message never is. `OutboxMetricsTest` shows the gauges following the failure/retry scenario above: 2 stuck while the mail server is down, 0 after the retry.
 
-## Break it: three exercises
+## Break it: four exercises
 
 The fastest way to understand a guarantee is to remove it. Use the persistent run (`docker compose up -d`, `SPRING_PROFILES_ACTIVE=local ./gradlew :app:bootRun`). **Predict the result before you try it.**
 
@@ -247,6 +247,9 @@ The fastest way to understand a guarantee is to remove it. Use the persistent ru
 
 **3. Extract without the broker.** Stop the app and restart it with the extraction switch but without RabbitMQ: `./gradlew :app:bootRun --args='--notification.in-process.enabled=false'`, then place an order.
 *Expected:* the order is confirmed but **no email is ever sent** - the monolith stopped sending them, and nothing carries the events to a `notification-service`. This is why stage 3 requires stage 2. Now do it properly (`docker compose --profile rabbitmq up -d`, then `SPRING_PROFILES_ACTIVE=local,rabbitmq ./gradlew :app:bootRun --args='--notification.in-process.enabled=false'` and `./gradlew :notification-service:bootRun` in another terminal): the email comes from the other process.
+
+**4. Break the architecture.** Make `OrderRepository` (or `InventoryListener`) `public` and run `./gradlew :app:test --tests '*ArchitectureTest'`.
+*Expected:* the build fails in about a second, without starting Spring or a container, and ArchUnit names the rule and the exact class. Revert. Whatever is public is a promise to other modules; the rule keeps you from making one by accident.
 
 ## When not to use this
 
@@ -269,6 +272,22 @@ And the split itself: **do not extract a module** (stage 3) until it earns it - 
 - **Idempotent consumer / inbox** - a consumer that remembers what it has handled, so a repeat is harmless. See the inbox in `main`.
 - **Change-data-capture (CDC)** - reading the database's own change log to publish events.
 - **Modular monolith** - one deployable with enforced module boundaries (checked here by `ModularityTests` and by Gradle sub-modules).
+
+## Architecture rules (ArchUnit)
+
+`ArchitectureTest` (in `app`, where the modules meet on one classpath) turns the module design into rules that fail the build. It needs no Spring context or containers and runs in about a second.
+
+Three tools, three jobs: **Gradle** already refuses code that imports another module or an undeclared library (a compile error), **Spring Modulith** (`ModularityTests`) verifies the module graph, and **ArchUnit** (which Modulith uses internally) adds what neither can say:
+
+| Rule | What it protects |
+|---|---|
+| The `events` library depends on nothing but `java..` | the published contract stays dependency-free |
+| Modules do not depend on each other, nor on the application | independence; the same fact Gradle and Modulith enforce, written as a rule |
+| Repositories, controllers and listeners are not public; `inventory` has no public types | a module's surface is what you meant to expose, nothing more |
+| In `notification`, nothing but the `*Listener` knows how events arrive | **the extraction story**: the core moved unchanged to `notification-service` because only the listener is transport-specific |
+| No field injection | constructor injection only |
+
+ArchUnit has `layeredArchitecture()` and `onionArchitecture()` (no dedicated hexagonal rule); this branch has no ports-and-adapters layering to enforce, so its rules are about module boundaries. For the hexagonal rule set see [`main`](../../tree/main#architecture-rules-archunit).
 
 ## Dependency scanning
 
@@ -302,6 +321,7 @@ The `app` tests below exercise the modules together:
 
 | Module | Test | Shows |
 |---|---|---|
+| `app` | `ArchitectureTest` | the module design as rules: public surface, events contract, notification core vs transport |
 | `app` | `ModularityTests` | no module cycles / internals leaks across Gradle modules; generated C4 docs |
 | `app` | `EventPublicationTest` | order + event commit/roll back together (Modulith's registry) |
 | `app` | `OrderFlowTest` | stage 1: end to end through Postgres and an SMTP server, no broker |

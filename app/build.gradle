@@ -33,4 +33,6 @@ dependencies {
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testImplementation 'org.testcontainers:testcontainers-rabbitmq'
 	testImplementation 'org.awaitility:awaitility'
+	// Architecture rules as tests (Spring Modulith uses ArchUnit internally; declared here because we use it directly).
+	testImplementation 'com.tngtech.archunit:archunit:1.5.1'
 }
