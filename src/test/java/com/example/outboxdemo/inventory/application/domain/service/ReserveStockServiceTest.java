@@ -1,5 +1,6 @@
 package com.example.outboxdemo.inventory.application.domain.service;
 
+import com.example.outboxdemo.inventory.application.domain.model.ReservationLine;
 import com.example.outboxdemo.inventory.application.port.in.ReserveStockUseCase.Line;
 import com.example.outboxdemo.inventory.application.port.in.ReserveStockUseCase.ReserveStockCommand;
 import org.junit.jupiter.api.Test;
@@ -41,11 +42,11 @@ class ReserveStockServiceTest {
 
     @Test
     void handsTheOrderLinesToTheStockPort() {
-        var seen = new ArrayList<Line>();
+        var seen = new ArrayList<ReservationLine>();
         new ReserveStockService( lines -> { seen.addAll( lines ); return true; }, ( id, e ) -> { }, ( id, e ) -> { } )
                 .execute( command );
 
-        assertThat( seen ).containsExactly( new Line( "BOOK-1", 1 ) );
+        assertThat( seen ).containsExactly( new ReservationLine( "BOOK-1", 1 ) );
     }
 
 }

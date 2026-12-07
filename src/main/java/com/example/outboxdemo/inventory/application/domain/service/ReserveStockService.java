@@ -1,5 +1,6 @@
 package com.example.outboxdemo.inventory.application.domain.service;
 
+import com.example.outboxdemo.inventory.application.domain.model.ReservationLine;
 import com.example.outboxdemo.inventory.application.port.in.ReserveStockUseCase;
 import com.example.outboxdemo.inventory.application.port.out.RecordStockRejectedPort;
 import com.example.outboxdemo.inventory.application.port.out.RecordStockReservedPort;
@@ -29,7 +30,8 @@ class ReserveStockService implements ReserveStockUseCase {
     @Override
     @Transactional
     public void execute( ReserveStockCommand command ) {
-        if ( reserveStockPort.reserve( command.lines() ) ) {
+        var lines = command.lines().stream().map( l -> new ReservationLine( l.sku(), l.quantity() ) ).toList();
+        if ( reserveStockPort.reserve( lines ) ) {
             recordStockReservedPort.record( command.orderId(), command.customerEmail() );
         } else {
             recordStockRejectedPort.record( command.orderId(), command.customerEmail() );

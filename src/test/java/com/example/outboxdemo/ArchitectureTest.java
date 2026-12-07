@@ -60,6 +60,11 @@ class ArchitectureTest {
                 .adapter( "email", "..adapter.out.email.." )
                 .adapter( "outbound messaging", "..adapter.out.messaging.." )
                 .adapter( "in-process publishing", "..adapter.out.inprocess.." )
+                // The one tolerated adapter-to-adapter reference, and only as ordering metadata: the in-process
+                // fallback auto-configuration is declared `after` the RabbitMQ one, so that it can back off when the
+                // RabbitMQ publisher exists. It is not a call; no behaviour couples the two transports.
+                .ignoreDependency( BASE + ".outbox.adapter.out.inprocess.OutboxInProcessAutoConfiguration",
+                        BASE + ".outbox.adapter.out.messaging.OutboxRabbitAutoConfiguration" )
                 .check( production );
     }
 
@@ -107,7 +112,8 @@ class ArchitectureTest {
 
     @Test
     void servicesImplementAUseCase() {
-        classes().that().resideInAPackage( "..application.domain.service.." )
+        // Top-level only: the compiler adds synthetic helper classes (such as the one behind a switch) beside a service.
+        classes().that().resideInAPackage( "..application.domain.service.." ).and().areTopLevelClasses()
                 .should().beAnnotatedWith( Service.class ).andShould().haveSimpleNameEndingWith( "Service" )
                 .andShould().implement( resideInAPackage( "..application.port.in.." ) )
                 .check( production );

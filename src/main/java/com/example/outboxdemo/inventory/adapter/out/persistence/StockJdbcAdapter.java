@@ -1,6 +1,6 @@
 package com.example.outboxdemo.inventory.adapter.out.persistence;
 
-import com.example.outboxdemo.inventory.application.port.in.ReserveStockUseCase.Line;
+import com.example.outboxdemo.inventory.application.domain.model.ReservationLine;
 import com.example.outboxdemo.inventory.application.port.out.ReserveStockPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -17,7 +17,7 @@ class StockJdbcAdapter implements ReserveStockPort {
     }
 
     @Override
-    public boolean reserve( List<Line> lines ) {
+    public boolean reserve( List<ReservationLine> lines ) {
         // Lock the rows in a stable order (avoids deadlocks between concurrent reservations),
         // check every line, and only then decrement.
         var sorted = lines.stream().sorted( ( a, b ) -> a.sku().compareTo( b.sku() ) ).toList();
