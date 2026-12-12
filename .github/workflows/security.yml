@@ -37,7 +37,7 @@ jobs:
       - name: Load NVD API key from 1Password
         id: op
         if: ${{ env.HAS_OP_TOKEN == 'true' && vars.OP_VAULT != '' }}
-        uses: 1password/load-secrets-action@v2
+        uses: 1password/load-secrets-action@v5
         with:
           export-env: true
         env:
