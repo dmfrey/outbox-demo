@@ -1,5 +1,6 @@
 package com.example.outboxdemo;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -7,7 +8,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
@@ -24,17 +27,30 @@ import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_
 class ArchitectureTest {
 
     private static final String BASE = "com.example.outboxdemo";
-    private static final List<String> MODULES = List.of( "order", "inventory", "notification" );
 
     static JavaClasses production;
+    /** Every direct sub-package of the base package except {@code events}: a new module is picked up with no edit here. */
+    static List<String> MODULES;
 
     @BeforeAll
     static void importProductionClasses() {
         production = new ClassFileImporter().withImportOption( new ImportOption.DoNotIncludeTests() ).importPackages( BASE );
+        MODULES = production.stream()
+                .map( JavaClass::getPackageName )
+                .filter( name -> name.startsWith( BASE + "." ) )
+                .map( name -> name.substring( BASE.length() + 1 ).split( "\\." )[0] )
+                .filter( module -> !module.equals( "events" ) )
+                .distinct().sorted().toList();
     }
 
     private static String[] packagesOf( List<String> modules ) {
         return modules.stream().map( m -> BASE + "." + m ).toArray( String[]::new );
+    }
+
+    @Test
+    void everyModuleIsDiscovered() {
+        // Guards the discovery above: if it ever finds nothing, every "for each module" rule would pass vacuously.
+        assertThat( MODULES ).contains( "order", "inventory", "notification" );
     }
 
     // ---- the shared contract ----------------------------------------------------------------------------------
@@ -63,7 +79,7 @@ class ArchitectureTest {
 
     @Test
     void modulesAndEventsDoNotKnowTheApplicationThatAssemblesThem() {
-        noClasses().that().resideInAnyPackage( packagesOf( List.of( "order", "inventory", "notification", "events" ) ) )
+        noClasses().that().resideInAnyPackage( packagesOf( Stream.concat( MODULES.stream(), Stream.of( "events" ) ).toList() ) )
                 .should().dependOnClassesThat().resideInAPackage( BASE ) // exactly the application's own package
                 .check( production );
     }

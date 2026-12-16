@@ -21,6 +21,8 @@ notification-service/   a second Spring Boot app: the notification module + a Ra
 
 No module depends on another module. Each depends only on `events`.
 
+**Adding a module?** Follow [the step-by-step guide](docs/adding-a-module.md): the contract, the Gradle wiring, the migration, the four test levels, and how to prove the architecture rules are enforcing it.
+
 ## How an order flows (stage 1)
 
 ```mermaid
@@ -287,7 +289,7 @@ Three tools, three jobs: **Gradle** already refuses code that imports another mo
 | In `notification`, nothing but the `*Listener` knows how events arrive | **the extraction story**: the core moved unchanged to `notification-service` because only the listener is transport-specific |
 | No field injection | constructor injection only |
 
-ArchUnit has `layeredArchitecture()` and `onionArchitecture()` (no dedicated hexagonal rule); this branch has no ports-and-adapters layering to enforce, so its rules are about module boundaries. For the hexagonal rule set see [`main`](../../tree/main#architecture-rules-archunit).
+To add your own rules for a new module, see [Adding a new module](docs/adding-a-module.md#7-enforce-the-architecture). ArchUnit has `layeredArchitecture()` and `onionArchitecture()` (no dedicated hexagonal rule); this branch has no ports-and-adapters layering to enforce, so its rules are about module boundaries. For the hexagonal rule set see [`main`](../../tree/main#architecture-rules-archunit).
 
 ## Dependency scanning
 
